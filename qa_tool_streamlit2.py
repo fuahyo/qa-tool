@@ -147,24 +147,24 @@ def get_operations_list():
 ##########################
 # Session State Defaults
 ##########################
-# Initialize session state variables if they don't exist
-session_defaults = {
-    'file_data': None,
-    'filtered_data': None,
-    'selected_columns': [],
-    'selection_confirmed': False,
-    'show_multiselect': True,  # Initially show the multiselect
-    'current_index': 0,
-    'filters': [],  # list of dicts: {"column": ..., "operator": ..., "value": ...}
-    'building_text': "",
-    'summary_output': "",
-    'custom_sql_global': {},  # persistent across views
-    'custom_sql_view': {}  # only for current view
-}
-
-for key, value in session_defaults.items():
-    if key not in st.session_state:
-        st.session_state[key] = value
+if 'file_data' not in st.session_state:
+    st.session_state.file_data = None
+if 'filtered_data' not in st.session_state:
+    st.session_state.filtered_data = None
+if 'selected_columns' not in st.session_state:
+    st.session_state.selected_columns = []
+if 'current_index' not in st.session_state:
+    st.session_state.current_index = 0
+if 'filters' not in st.session_state:
+    st.session_state.filters = []  # list of dicts: {"column": ..., "operator": ..., "value": ...}
+if 'building_text' not in st.session_state:
+    st.session_state.building_text = ""
+if 'summary_output' not in st.session_state:
+    st.session_state.summary_output = ""
+if 'custom_sql_global' not in st.session_state:
+    st.session_state.custom_sql_global = {}  # persistent across views
+if 'custom_sql_view' not in st.session_state:
+    st.session_state.custom_sql_view = {}  # only for current view
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
@@ -181,47 +181,66 @@ st.set_page_config(
 # Sidebar: File & Custom SQL Management
 ##########################
 
-
+@st.dialog("Confirm required field", width=400) 
+def vote(df):
+    all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]   
+    selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
+    if st.button("Confirm Selection"): 
+        st.session_state.selected_columns = selected_cols 
+        st.session_state.file_data = df[selected_cols]
+        st.session_state.filtered_data = df[selected_cols]
+        st.session_state.selected_cols = True
+        st.session_state.dialog_open = False   
+        st.rerun()   
+        st.success("Data loaded successfully!") 
+        
 st.sidebar.header("File Options")
-uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+uploaded_file = st.sidebar.file_uploader("Confirm required field", type="csv")
 
+# Track the dialog state in session state
+if 'dialog_open' not in st.session_state:
+    st.session_state.dialog_open = True  
+    
 if uploaded_file is not None:
-    try:
-        df = pd.read_csv(uploaded_file)
-        
-        # Exclude unwanted columns
-        all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]
-        
-        # Only show the multiselect if selection is not confirmed
-        if not st.session_state.selection_confirmed:
-            if st.session_state.show_multiselect:
-                selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
+    if "vote" not in st.session_state:
+        try:
+            df = pd.read_csv(uploaded_file) 
+            randomize = st.sidebar.checkbox("Randomize records", value=False)
+            if randomize:
+                df = df.sample(frac=1).reset_index(drop=True)  
+            if st.session_state.dialog_open:
+                vote(df)   
             else:
-                selected_cols = []
-
-            if st.button("Confirm Selection"):
-                st.session_state.show_multiselect = False  # Hide the multiselect after confirmation
-                st.session_state.selected_columns = selected_cols
+                st.sidebar.success("Data loaded successfully!")  
+                df = st.session_state.filtered_data
+                if df is None or df.empty:
+                    st.sidebar.info("No data available. Please upload a CSV file and/or adjust filters.")
+                else:
+                    idx = st.session_state.current_index
+                    if idx < 0 or idx >= len(df):
+                        idx = 0
+                        st.session_state.current_index = 0
+                    record = df.iloc[idx]
+                    st.sidebar.write("### Record Details")
+                    
+                    col1, col2 = st.sidebar.columns(2)
+                    if col1.button("Previous"):
+                        if st.session_state.current_index > 0:
+                            st.session_state.current_index -= 1
+                    if col2.button("Next"):
+                        if st.session_state.current_index < len(df) - 1:
+                            st.session_state.current_index += 1
+                    st.sidebar.write(record.to_dict())
+                    st.sidebar.write(f"Record {st.session_state.current_index + 1} of {len(df)}")
                 
-                # Optional randomization of records
-                randomize = st.sidebar.checkbox("Randomize records", value=False)
-                if randomize:
-                    df = df.sample(frac=1).reset_index(drop=True)
+        except Exception as e:
+            st.sidebar.error(f"Error reading CSV: {e}") 
+    else:       
+        st.sidebar.success("Data loaded successfully!") 
 
-                # Filter the data to include only the selected columns
-                df = df[selected_cols]
-                st.session_state.file_data = df
-                st.session_state.filtered_data = df  # Initialize filtered data
-                st.session_state.selection_confirmed = True  # Mark selection as confirmed
-                st.sidebar.success("Data loaded successfully!")
-        else:
-            # If selection is confirmed, display the filtered data
-            st.write("Selected Columns:", st.session_state.selected_columns)
-            st.dataframe(st.session_state.filtered_data)
 
-    except Exception as e:
-        st.sidebar.error(f"Error reading CSV: {e}")
 
+ 
 with st.sidebar.expander("Manage Custom SQL", expanded=False):
     st.write("### Existing Custom SQL Queries")
     custom_sql_all = st.session_state.custom_sql_global.copy()
@@ -251,12 +270,12 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
 # Main App Layout: Tabs
 ##########################
 
-tabs = st.tabs(["Operation Builder", "Record Viewer", "Data & Filters"])
+tabs = st.tabs(["Operation Builder",  "Data & Filters"])
 
 ##########################
-# Tab 1: Data & Filters
+# Tab 2: Data & Filters
 ##########################
-with tabs[2]:
+with tabs[1]:
     st.subheader("Filters")
     # Display existing filters (if any)
     if st.session_state.filters:
@@ -293,36 +312,7 @@ with tabs[2]:
         st.dataframe(st.session_state.filtered_data)
 
 ##########################
-# Tab 2: Record Viewer
-##########################
-with tabs[1]:
-    st.subheader("Record Viewer")
-    df = st.session_state.filtered_data
-    if df is None or df.empty:
-        st.info("No data available. Please upload a CSV file and/or adjust filters.")
-    else:
-        idx = st.session_state.current_index
-        if idx < 0 or idx >= len(df):
-            idx = 0
-            st.session_state.current_index = 0
-        record = df.iloc[idx]
-        st.write("### Record Details")
-        st.write(record.to_dict())
-        
-        col1, col2 = st.columns(2)
-        if col1.button("Previous"):
-            if st.session_state.current_index > 0:
-                st.session_state.current_index -= 1
-        if col2.button("Next"):
-            if st.session_state.current_index < len(df) - 1:
-                st.session_state.current_index += 1
-        st.write(f"Record {st.session_state.current_index + 1} of {len(df)}")
-
-##########################
-# Tab 3: Operation Builder
-##########################
-##########################
-# Tab 3: Operation Builder
+# Tab 1: Operation Builder
 ##########################
 with tabs[0]:
     st.subheader("Operation Builder")
@@ -394,4 +384,7 @@ with tabs[0]:
             except Exception as e:
                 st.error(f"Error running operations: {e}")   
     
-   
+    
+##########################
+# Tab 4: Summary
+########################## 
