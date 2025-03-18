@@ -185,62 +185,40 @@ st.set_page_config(
 def vote(df):
     all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]   
     selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
+    randomize = st.checkbox("Randomize records", value=False)
+    if randomize:
+        df = df.sample(frac=1).reset_index(drop=True)
     if st.button("Confirm Selection"): 
         st.session_state.selected_columns = selected_cols 
         st.session_state.file_data = df[selected_cols]
         st.session_state.filtered_data = df[selected_cols]
         st.session_state.selected_cols = True
-        st.session_state.dialog_open = False   
-        st.rerun()   
+        st.session_state.dialog_open = False  # Close the dialog after confirming
         st.success("Data loaded successfully!") 
-        
+        st.rerun()  # Refresh to show the updated data
+
+# Sidebar for file upload and other options
 st.sidebar.header("File Options")
 uploaded_file = st.sidebar.file_uploader("Confirm required field", type="csv")
 
 # Track the dialog state in session state
 if 'dialog_open' not in st.session_state:
-    st.session_state.dialog_open = True  
-    
+    st.session_state.dialog_open = True  # Show dialog initially
+
+# Check if the file is uploaded
 if uploaded_file is not None:
     if "vote" not in st.session_state:
         try:
-            df = pd.read_csv(uploaded_file) 
-            randomize = st.sidebar.checkbox("Randomize records", value=False)
-            if randomize:
-                df = df.sample(frac=1).reset_index(drop=True)  
+            df = pd.read_csv(uploaded_file)
             if st.session_state.dialog_open:
-                vote(df)   
+                vote(df)  # Call the vote function after uploading the file
             else:
-                st.sidebar.success("Data loaded successfully!")  
-                df = st.session_state.filtered_data
-                if df is None or df.empty:
-                    st.sidebar.info("No data available. Please upload a CSV file and/or adjust filters.")
-                else:
-                    idx = st.session_state.current_index
-                    if idx < 0 or idx >= len(df):
-                        idx = 0
-                        st.session_state.current_index = 0
-                    record = df.iloc[idx]
-                    st.sidebar.write("### Record Details")
-                    
-                    col1, col2 = st.sidebar.columns(2)
-                    if col1.button("Previous"):
-                        if st.session_state.current_index > 0:
-                            st.session_state.current_index -= 1
-                    if col2.button("Next"):
-                        if st.session_state.current_index < len(df) - 1:
-                            st.session_state.current_index += 1
-                    st.sidebar.write(record.to_dict())
-                    st.sidebar.write(f"Record {st.session_state.current_index + 1} of {len(df)}")
-                
+                st.sidebar.success("Data loaded successfully!")
         except Exception as e:
             st.sidebar.error(f"Error reading CSV: {e}") 
     else:       
         st.sidebar.success("Data loaded successfully!") 
 
-
-
- 
 with st.sidebar.expander("Manage Custom SQL", expanded=False):
     st.write("### Existing Custom SQL Queries")
     custom_sql_all = st.session_state.custom_sql_global.copy()
@@ -270,72 +248,18 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
 # Main App Layout: Tabs
 ##########################
 
-tabs = st.tabs(["Operation Builder",  "Data & Filters"])
-
-##########################
-# Tab 2: Data & Filters
-##########################
-with tabs[1]:
-    st.subheader("Filters")
-    # Display existing filters (if any)
-    if st.session_state.filters:
-        st.write("Current Filters:")
-        for i, f in enumerate(st.session_state.filters):
-            st.write(f"{i+1}. {f['column']} {f['operator']} '{f['value']}'")
-    else:
-        st.write("No filters applied.")
-        
-    with st.form("filter_form"):
-        if st.session_state.selected_columns:
-            col = st.selectbox("Column", options=st.session_state.selected_columns, key="filter_col")
-        else:
-            col = ""
-        operator = st.selectbox("Operator", options=["=", "!=", "<", "<=", ">", ">=", "contains"], key="filter_op")
-        value = st.text_input("Value", key="filter_val")
-        add_filter = st.form_submit_button("Add Filter")
-        if add_filter:
-            if col and operator and value:
-                st.session_state.filters.append({"column": col, "operator": operator, "value": value})
-                st.success("Filter added.")
-            else:
-                st.error("Please complete all filter fields.")
-                
-    if st.button("Clear All Filters"):
-        st.session_state.filters = []
-        st.success("Filters cleared.")
-        
-    # Show filtered DataFrame (optional preview)
-    if st.session_state.file_data is not None:
-        filtered_df = apply_filters(st.session_state.file_data, st.session_state.filters)
-        st.session_state.filtered_data = filtered_df.reset_index(drop=True)
-        st.write("### Filtered Data Preview")
-        st.dataframe(st.session_state.filtered_data)
-
-##########################
-# Tab 1: Operation Builder
-##########################
-with tabs[0]:
-    st.subheader("Operation Builder")
-    
-    # Create two columns for side-by-side layout
+if st.session_state.selected_columns: 
+    st.subheader("Operation Builder") 
     col1, col2 = st.columns(2)
-    
+
     with col1:
         ops_list = get_operations_list()
         selected_op = st.selectbox("Select Operation", options=ops_list)
-    
+
     with col2:
-        # If the selected operation is not a custom SQL query, choose a column.
-        custom_sql_all = st.session_state.custom_sql_global.copy()
-        custom_sql_all.update(st.session_state.custom_sql_view)
         selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
-        # if selected_op not in custom_sql_all and st.session_state.selected_columns:
-        #     selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
-        # else:
-        #     selected_col = ""
-    
+
     # Get a string representation of current filters
-    
     filters_str = get_filters_string(st.session_state.filters) 
     if st.button("Insert Operation"):
         if not selected_op:
@@ -362,11 +286,8 @@ with tabs[0]:
 
 
     if st.button("Clear Building Box"): 
-        col1, col2 = st.columns(2)
-        with col1:
-            st.session_state.building_text = ""
-        with col2:
-            st.success("Building Box cleared.") 
+        st.session_state.building_text = ""
+        st.success("Building Box cleared.") 
             
     st.text_area("Summary Output", value=st.session_state.summary_output, height=200)   
     if st.button("Run Operations"):
@@ -376,15 +297,79 @@ with tabs[0]:
             st.error("Building Box is empty.")
         else:
             try:
-                # Use the combined custom SQL queries for lookup
                 custom_sql_all = st.session_state.custom_sql_global.copy()
                 custom_sql_all.update(st.session_state.custom_sql_view)
                 summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, custom_sql_all)
                 st.session_state.summary_output = summary
             except Exception as e:
-                st.error(f"Error running operations: {e}")   
-    
-    
+                st.error(f"Error running operations: {e}")
+
 ##########################
-# Tab 4: Summary
-########################## 
+# Sidebar: Data & Filters
+##########################
+with st.sidebar:
+    if st.session_state.selected_columns: 
+        st.subheader("Filters")
+
+        # Display existing filters (if any)
+        if st.session_state.filters:
+            st.write("Current Filters:")
+            for i, f in enumerate(st.session_state.filters):
+                st.write(f"{i+1}. {f['column']} {f['operator']} '{f['value']}'")
+        else:
+            st.write("No filters applied.")
+    
+    # Filter form
+        
+        with st.form("filter_form"):
+            col1, col2, col3 = st.columns(3)              
+            with col1:
+                if st.session_state.selected_columns:
+                    col = st.selectbox("Column", options=st.session_state.selected_columns, key="filter_col")
+                else:
+                    col = "" 
+            with col2:
+                operator = st.selectbox("Operator", options=["=", "!=", "<", "<=", ">", ">=", "contains"], key="filter_op") 
+            with col3:
+                value = st.text_input("Value", key="filter_val")  
+            add_filter = st.form_submit_button("Add Filter")
+            if add_filter:
+                if col and operator and value:
+                    st.session_state.filters.append({"column": col, "operator": operator, "value": value})
+                    st.success("Filter added.")
+                else:
+                    st.error("Please complete all filter fields.")
+                    
+        # Clear Filters button
+        if st.button("Clear All Filters"):
+            st.session_state.filters = []
+            st.success("Filters cleared.")         
+    
+    # Apply filters to the DataFrame and show filtered records in the sidebar
+    if st.session_state.file_data is not None:
+        filtered_df = apply_filters(st.session_state.file_data, st.session_state.filters)
+        st.session_state.filtered_data = filtered_df.reset_index(drop=True)
+
+        # Check if filtered data is empty
+        if filtered_df.empty:
+            st.info("No records available after applying filters.")
+        else:
+            # Display current record details in the sidebar
+            idx = st.session_state.current_index
+            if idx < 0 or idx >= len(filtered_df):
+                idx = 0
+                st.session_state.current_index = 0
+            record = filtered_df.iloc[idx]
+
+            st.write("### Record Details")
+            col1, col2, col3 = st.columns(3)
+            if col1.button("Previous"):
+                if st.session_state.current_index > 0:
+                    st.session_state.current_index -= 1
+            if col2.button("Next"):
+                if st.session_state.current_index < len(filtered_df) - 1:
+                    st.session_state.current_index += 1
+            col3.write(f"Record {st.session_state.current_index + 1} of {len(filtered_df)}")
+            st.write(record.to_dict())  # This will display the record's dictionary representation
+
+ 
