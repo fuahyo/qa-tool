@@ -307,45 +307,52 @@ if st.session_state.selected_columns:
 ##########################
 # Sidebar: Data & Filters
 ##########################
+##########################
+# Sidebar: Data & Filters
+##########################
 with st.sidebar:
     if st.session_state.selected_columns: 
         st.subheader("Filters")
 
-        # Display existing filters (if any)
+        # Display existing filters with remove buttons
         if st.session_state.filters:
-            st.write("Current Filters:")
+            st.write("### Current Filters:")
             for i, f in enumerate(st.session_state.filters):
-                st.write(f"{i+1}. {f['column']} {f['operator']} '{f['value']}'")
+                col1, col2 = st.columns([0.1, 0.9])  # Small space for button, large for filter
+                with col1:
+                    if st.button("✖", key=f"remove_{i}", help="Remove this filter"):
+                        del st.session_state.filters[i]
+                        st.rerun()  # Refresh the page to reflect changes
+                with col2:
+                    st.write(f"{f['column']} {f['operator']} '{f['value']}'")
         else:
             st.write("No filters applied.")
-    
-    # Filter form
-        
-        with st.form("filter_form"):
-            col1, col2, col3 = st.columns(3)              
-            with col1:
-                if st.session_state.selected_columns:
-                    col = st.selectbox("Column", options=st.session_state.selected_columns, key="filter_col")
-                else:
-                    col = "" 
-            with col2:
-                operator = st.selectbox("Operator", options=["=", "!=", "<", "<=", ">", ">=", "contains"], key="filter_op") 
-            with col3:
-                value = st.text_input("Value", key="filter_val")  
+
+        # Filter form
+        with st.form("filter_form"):             
+            if st.session_state.selected_columns:
+                col = st.selectbox("Column", options=st.session_state.selected_columns, key="filter_col")
+            else:
+                col = "" 
+            operator = st.selectbox("Operator", options=["=", "!=", "<", "<=", ">", ">=", "contains"], key="filter_op") 
+            value = st.text_input("Value", key="filter_val")  
             add_filter = st.form_submit_button("Add Filter")
             if add_filter:
                 if col and operator and value:
                     st.session_state.filters.append({"column": col, "operator": operator, "value": value})
                     st.success("Filter added.")
+                    st.rerun()  # Refresh after adding a filter
                 else:
                     st.error("Please complete all filter fields.")
                     
-        # Clear Filters button
+        # Clear All Filters button
         if st.button("Clear All Filters"):
             st.session_state.filters = []
-            st.success("Filters cleared.")         
-    
+            st.success("Filters cleared.")
+            st.rerun()  # Refresh after clearing filters
+
     # Apply filters to the DataFrame and show filtered records in the sidebar
+
     if st.session_state.file_data is not None:
         filtered_df = apply_filters(st.session_state.file_data, st.session_state.filters)
         st.session_state.filtered_data = filtered_df.reset_index(drop=True)
@@ -360,16 +367,22 @@ with st.sidebar:
                 idx = 0
                 st.session_state.current_index = 0
             record = filtered_df.iloc[idx]
-
+            
             st.write("### Record Details")
             col1, col2, col3 = st.columns(3)
+            
             if col1.button("Previous"):
                 if st.session_state.current_index > 0:
                     st.session_state.current_index -= 1
             if col2.button("Next"):
                 if st.session_state.current_index < len(filtered_df) - 1:
                     st.session_state.current_index += 1
+            
             col3.write(f"Record {st.session_state.current_index + 1} of {len(filtered_df)}")
-            st.write(record.to_dict())  # This will display the record's dictionary representation
+            
+            # Convert the record to a vertical table format, ensuring all values are strings
+            record_df = pd.DataFrame(record.astype(str)).reset_index()
+            record_df.columns = ["Field", "Value"]  # Rename columns for clarity
 
- 
+            # Display as a scrollable dataframe with fixed-width
+            st.dataframe(record_df, height=2000, use_container_width=True)
