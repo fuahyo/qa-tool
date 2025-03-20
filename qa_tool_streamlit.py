@@ -307,10 +307,7 @@ if st.session_state.selected_columns:
 ##########################
 # Sidebar: Data & Filters
 ##########################
-##########################
-# Sidebar: Data & Filters
-##########################
-with st.sidebar:
+with st.sidebar.expander("Manage Filters", expanded=False):
     if st.session_state.selected_columns: 
         st.subheader("Filters")
 
@@ -353,6 +350,7 @@ with st.sidebar:
 
     # Apply filters to the DataFrame and show filtered records in the sidebar
 
+with st.sidebar:
     if st.session_state.file_data is not None:
         filtered_df = apply_filters(st.session_state.file_data, st.session_state.filters)
         st.session_state.filtered_data = filtered_df.reset_index(drop=True)
