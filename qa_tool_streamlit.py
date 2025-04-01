@@ -104,7 +104,7 @@ def run_operations(building_text, df, filters, custom_sql):
                         params[key.strip()] = value.strip().strip('"')
                     else:
                         args.append(part.strip())
-            if op == "Custom SQL" or op == "Template":
+            if op == "Custom SQL":
                 query_name = params.get("name")
                 if not query_name:
                     results[ph] = "[Error: No query name specified]"
@@ -118,6 +118,22 @@ def run_operations(building_text, df, filters, custom_sql):
                     results[ph] = res
                 except Exception as e:
                     results[ph] = f"[Error: {e}]"
+            if op == "Template":
+                results[ph] = {}
+                project_name = params.get("name")
+                if not project_name:
+                    results[ph] = "[Error: No query name specified]"
+                    continue
+                sql_queries = custom_sql.get(project_name, {})
+                if not sql_queries:
+                    results[ph] = f"[SQL queries for '{project_name}' not found]"
+                else:
+                    for query_name, sql_query in sql_queries.items():  # Loop through key-value pairs in queries
+                        try:
+                            res = execute_custom_sql(sql_query, filters, df)
+                            results[ph][query_name] = res
+                        except Exception as e:
+                            results[ph][query_name] = f"[Error in '{query_name}': {e}]"
             else:
                 if not args:
                     results[ph] = "[Error: No column specified]"
@@ -144,6 +160,10 @@ def get_operations_list():
     # Combine global and view custom SQL queries:
     custom_sql = st.session_state.custom_sql_global.copy()
     custom_sql.update(st.session_state.custom_sql_view)
+    custom_sql.update({
+        f"Template - {key}": value
+        for key, value in st.session_state.template_sql_global.items()
+    })
     ops.extend(list(custom_sql.keys()))
     return ops
 
@@ -155,7 +175,7 @@ def get_template_operations_list():
     ops.extend(list(template_sql.keys()))
     return ops
 
-def load_template_sql_global(file_path, session_key="template_sql_global"):
+def load_template_sql_global(file_path, project_name, session_key):
     # Remove all pre-existing custom SQL
     st.session_state[session_key] = {}
 
@@ -170,13 +190,13 @@ def load_template_sql_global(file_path, session_key="template_sql_global"):
     # Initialize custom_sql_global if not already set in session_state
     if session_key not in st.session_state:
         st.session_state[session_key] = {}
-    
-    # Load the queries into session state
+
+    st.session_state[session_key][project_name] = {}
+
     for cs_name, cs_sql in template.queries.items():
-        # print(cs_name)
-        # print(cs_sql)
-        # print()
-        st.session_state[session_key][cs_name] = cs_sql
+        st.session_state[session_key][project_name].update({cs_name: cs_sql})
+
+
 
 def auto_load_csv(file_path="data.csv"):  # Default file path
     try:
@@ -208,8 +228,8 @@ if 'custom_sql_view' not in st.session_state:
     st.session_state.custom_sql_view = {}  # only for current view
 if 'template_sql_global' not in st.session_state:
     st.session_state.template_sql_global = {}  # persistent across views
-if 'selected_project' not in st.session_state:
-    st.session_state.selected_project = None  # persistent across views
+# if 'selected_project' not in st.session_state:
+#     st.session_state.selected_project = None  # persistent across views
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
@@ -312,32 +332,29 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
     with st.container():
         st.markdown("### Existing Custom SQL Queries")
         custom_sql_all = st.session_state.custom_sql_global.copy()
-        custom_sql_all.update(st.session_state.template_sql_global)
         custom_sql_all.update(st.session_state.custom_sql_view)
 
     if custom_sql_all:
         for key, sql in custom_sql_all.items():
-            # Break long SQL statements into multiple lines
-            formatted_sql = sql.replace('\n', '\n')  # Ensure proper multi-line formatting
             st.markdown(f"**{key}**:")
-            st.code(formatted_sql, language="sql")  # Multi-line SQL formatting
+            st.code(sql, language="sql")  # Multi-line SQL formatting
         else:
             st.warning("No custom SQL queries defined.")
 
-if st.session_state.selected_project:
-    with st.sidebar.expander("View Template SQL", expanded=False):
-        st.markdown("### Existing Templates")
-        project_sql_all = {}
-        project_sql_all.update(st.session_state.template_sql_global)
+with st.sidebar.expander("View Template SQL", expanded=False):
+    st.markdown("### Existing Templates")
+    project_sql_all = {}
+    project_sql_all.update(st.session_state.template_sql_global)
 
-        if project_sql_all:
-            for key, sql in project_sql_all.items():
+    if project_sql_all:
+        for project, sql_kv in project_sql_all.items():
+            st.markdown(f"#### {project}")
+            for key, sql in sql_kv.items():
                 # Break long SQL statements into multiple lines
-                formatted_sql = sql.replace('\n', '\n')  # Ensure proper multi-line formatting
                 st.markdown(f"**{key}**:")
-                st.code(formatted_sql, language="sql")  # Multi-line SQL formatting
-            else:
-                st.warning("No Project Templates query was defined.")
+                st.code(sql, language="sql")  # Multi-line SQL formatting
+        else:
+            st.warning("No Project Templates query was defined.")
     
 
 ##########################
@@ -350,47 +367,50 @@ if st.session_state.selected_columns:
     # Get a string representation of current filters
     filters_str = get_filters_string(st.session_state.filters) 
 
-    # Define the dropdown
-    selected_option = st.selectbox(
-        "Select the Project Template: (Optional)",
-        options=["None", "DRB", "DHero"]
-    )
-    # Execute load_template_sql_global based on the selected option
-    if selected_option == "DRB":
-        st.session_state.selected_project = "DRB"
-        load_template_sql_global("drb_template.py", "template_sql_global")
-        st.sidebar.success("DRB template loaded successfully!")
-    elif selected_option == "DHero":
-        st.session_state.selected_project = "DHero"
-        load_template_sql_global("dhero_template.py", "template_sql_global")
-        st.sidebar.success("DHero template loaded successfully!")
-    elif selected_option == "None":
-        st.session_state.template_sql_global = {}
-        st.sidebar.info("No template selected.")
+    load_template_sql_global("drb_template.py", "DRB", "template_sql_global")
+    # st.sidebar.success("DRB template loaded successfully!")
 
-    template_ops_list = get_template_operations_list()
-    selected_template_ops = st.selectbox(
-        "Select the Template Operations: (Optional)",
-        options=template_ops_list
-    )
+    # # Define the dropdown
+    # selected_option = st.selectbox(
+    #     "Select the Project Template: (Optional)",
+    #     options=["None", "DRB", "DHero"]
+    # )
+    # # Execute load_template_sql_global based on the selected option
+    # if selected_option == "DRB":
+    #     st.session_state.selected_project = "DRB"
+    #     load_template_sql_global("drb_template.py", "DRB", "template_sql_global")
+    #     st.sidebar.success("DRB template loaded successfully!")
+    # elif selected_option == "DHero":
+    #     st.session_state.selected_project = "DHero"
+    #     load_template_sql_global("dhero_template.py", "DHero", "template_sql_global")
+    #     st.sidebar.success("DHero template loaded successfully!")
+    # elif selected_option == "None":
+    #     st.session_state.template_sql_global = {}
+    #     st.sidebar.info("No template selected.")
 
-    if st.button("Insert Template Operation"):
-        if not selected_template_ops:
-            st.error("Please select an operation.")
-        else:
-            if filters_str:
-                placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
-            else:
-                placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
-            st.session_state.building_text += placeholder + "\n" 
-            st.sidebar.success("Template Operation inserted into Building Box.")
-            st.rerun()
+    # template_ops_list = get_template_operations_list()
+    # selected_template_ops = st.selectbox(
+    #     "Select the Template Operations: (Optional)",
+    #     options=template_ops_list
+    # )
+
+    # if st.button("Insert Template Operation"):
+    #     if not selected_template_ops:
+    #         st.error("Please select an operation.")
+    #     else:
+    #         if filters_str:
+    #             placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
+    #         else:
+    #             placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
+    #         st.session_state.building_text += placeholder + "\n" 
+    #         st.sidebar.success("Template Operation inserted into Building Box.")
+    #         st.rerun()
 
     col1, col2 = st.columns(2)
     
     with col1:
         ops_list = get_operations_list()
-        selected_op = st.selectbox("Select Operation", options=ops_list)
+        selected_op = st.selectbox("Select Operation", options=ops_list).replace("Template - ", "")
 
     with col2:
         selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
@@ -405,6 +425,12 @@ if st.session_state.selected_columns:
                     placeholder = f"{{Custom SQL(name={selected_op}, filters=\"{filters_str}\")}}"
                 else:
                     placeholder = f"{{Custom SQL(name={selected_op})}}"
+            elif selected_op in st.session_state.template_sql_global.keys():
+                # For custom SQL, the placeholder uses the query name
+                if filters_str:
+                    placeholder = f"{{Template(name={selected_op}, filters=\"{filters_str}\")}}"
+                else:
+                    placeholder = f"{{Template(name={selected_op})}}"
             else:
                 if not selected_col:
                     st.error("Please select a column for the operation.")
@@ -455,7 +481,9 @@ if st.session_state.selected_columns:
                 sql_all = st.session_state.custom_sql_global.copy()
                 sql_all.update(st.session_state.template_sql_global)
                 sql_all.update(st.session_state.custom_sql_view)
+                st.info("Executing operation...")
                 summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
+                st.success("Done!")
                 st.session_state.summary_output = summary
                 st.rerun()
             except Exception as e:
