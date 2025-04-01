@@ -120,6 +120,7 @@ def run_operations(building_text, df, filters, custom_sql):
                     results[ph] = f"[Error: {e}]"
             if op == "Template":
                 results[ph] = {}
+                summary_output = ""
                 project_name = params.get("name")
                 if not project_name:
                     results[ph] = "[Error: No query name specified]"
@@ -134,6 +135,10 @@ def run_operations(building_text, df, filters, custom_sql):
                             results[ph][query_name] = res
                         except Exception as e:
                             results[ph][query_name] = f"[Error in '{query_name}': {e}]"
+                    if isinstance(results[ph], dict):
+                        for key, value in results[ph].items():  # Iterate through the key-value pairs
+                            summary_output += f"{key}:\n{value}\n\n"  # Append formatted key-value pairs to the summary
+                        results[ph] = summary_output
             else:
                 if not args:
                     results[ph] = "[Error: No column specified]"
