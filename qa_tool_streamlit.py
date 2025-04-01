@@ -4,6 +4,8 @@ import sqlite3
 import json
 import re
 import os
+import importlib.util
+import time
 
 
 ##########################
@@ -141,9 +143,40 @@ def get_operations_list():
     ops = basic_operations.copy()
     # Combine global and view custom SQL queries:
     custom_sql = st.session_state.custom_sql_global.copy()
+    custom_sql.update(st.session_state.template_sql_global)
     custom_sql.update(st.session_state.custom_sql_view)
     ops.extend(list(custom_sql.keys()))
     return ops
+
+def load_template_sql_global(file_path, session_key="template_sql_global"):
+    # Remove all pre-existing custom SQL
+    st.session_state[session_key] = {}
+
+    # Load the file as a module
+    spec = importlib.util.spec_from_file_location("qa_template", file_path)
+    qa_template = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qa_template)
+    
+    # Instantiate the QATemplate class
+    template = qa_template.QATemplate()
+    
+    # Initialize custom_sql_global if not already set in session_state
+    if session_key not in st.session_state:
+        st.session_state[session_key] = {}
+    
+    # Load the queries into session state
+    for cs_name, cs_sql in template.queries.items():
+        # print(cs_name)
+        # print(cs_sql)
+        # print()
+        st.session_state[session_key][cs_name] = cs_sql
+
+def auto_load_csv(file_path="data.csv"):  # Default file path
+    try:
+        return pd.read_csv(file_path)
+    except Exception as e:
+        st.sidebar.error(f"Error reading CSV: {e}")
+        return None
 
 ##########################
 # Session State Defaults
@@ -166,8 +199,13 @@ if 'custom_sql_global' not in st.session_state:
     st.session_state.custom_sql_global = {}  # persistent across views
 if 'custom_sql_view' not in st.session_state:
     st.session_state.custom_sql_view = {}  # only for current view
+if 'template_sql_global' not in st.session_state:
+    st.session_state.template_sql_global = {}  # persistent across views
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
+
+AUTO_LOAD_ENABLED = False  # Enable to automatically load a csv file in the directory -> For faster debugging
+csv_path = "20250317_Naivas_KE_Nairobi.csv" # The default csv path for debugging
 
 ##########################
 # Set the page configuration
@@ -182,21 +220,33 @@ st.set_page_config(
 # Sidebar: File & Custom SQL Management
 ##########################
 
-@st.dialog("Confirm required field", width=400) 
+@st.dialog("Confirm required field", width=400)
 def vote(df):
-    all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]   
+    all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]
     selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
     randomize = st.checkbox("Randomize records", value=False)
     if randomize:
         df = df.sample(frac=1).reset_index(drop=True)
-    if st.button("Confirm Selection"): 
-        st.session_state.selected_columns = selected_cols 
+
+    # Automate confirmation if AUTO_LOAD_ENABLED is True
+    if AUTO_LOAD_ENABLED:
+        st.session_state.selected_columns = selected_cols
         st.session_state.file_data = df[selected_cols]
         st.session_state.filtered_data = df[selected_cols]
         st.session_state.selected_cols = True
-        st.session_state.dialog_open = False  # Close the dialog after confirming
-        st.success("Data loaded successfully!") 
+        st.session_state.dialog_open = False  # Close the dialog
+        st.success("Data loaded successfully!")
         st.rerun()  # Refresh to show the updated data
+    else:
+        # Regular manual confirmation process
+        if st.button("Confirm Selection"):
+            st.session_state.selected_columns = selected_cols
+            st.session_state.file_data = df[selected_cols]
+            st.session_state.filtered_data = df[selected_cols]
+            st.session_state.selected_cols = True
+            st.session_state.dialog_open = False  # Close the dialog
+            st.success("Data loaded successfully!")
+            st.rerun()  # Refresh to show the updated data
 
 # Sidebar for file upload and other options
 st.sidebar.header("File Options")
@@ -206,29 +256,32 @@ uploaded_file = st.sidebar.file_uploader("Confirm required field", type="csv")
 if 'dialog_open' not in st.session_state:
     st.session_state.dialog_open = True  # Show dialog initially
 
-# Check if the file is uploaded
-if uploaded_file is not None:
-    if "vote" not in st.session_state:
-        try:
-            df = pd.read_csv(uploaded_file)
-            if st.session_state.dialog_open:
-                vote(df)  # Call the vote function after uploading the file
-            else:
-                st.sidebar.success("Data loaded successfully!")
-        except Exception as e:
-            st.sidebar.error(f"Error reading CSV: {e}") 
-    else:       
-        st.sidebar.success("Data loaded successfully!") 
+if AUTO_LOAD_ENABLED:
+    # Automatically load CSV from the directory
+    csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
+    df = auto_load_csv(csv_path)
+    if df is not None:
+        st.sidebar.success("Data loaded automatically!")
+        if st.session_state.dialog_open:
+            vote(df)
+else:
+    # Check if the file is uploaded manually
+    if uploaded_file is not None:
+        if "vote" not in st.session_state:
+            try:
+                df = pd.read_csv(uploaded_file)
+                if st.session_state.dialog_open:
+                    vote(df)  # Call the vote function after uploading the file
+                else:
+                    st.sidebar.success("Data loaded successfully!")
+                # pd.set_option('display.max_columns', None)
+                # print(df.head())
+            except Exception as e:
+                st.sidebar.error(f"Error reading CSV: {e}")
+        else:
+            st.sidebar.success("Data loaded successfully!")
 
 with st.sidebar.expander("Manage Custom SQL", expanded=False):
-    st.write("### Existing Custom SQL Queries")
-    custom_sql_all = st.session_state.custom_sql_global.copy()
-    custom_sql_all.update(st.session_state.custom_sql_view)
-    if custom_sql_all:
-        for key, sql in custom_sql_all.items():
-            st.write(f"**{key}**: `{sql}`")
-    else:
-        st.write("No custom SQL queries defined.")
     st.write("### Add New Custom SQL")
     with st.form("add_custom_sql_form"):
         cs_name = st.text_input("Query Name")
@@ -242,8 +295,25 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
                 else:
                     st.session_state.custom_sql_view[cs_name] = cs_sql
                 st.success("Custom SQL added!")
+                time.sleep(2)
+                st.rerun()
             else:
                 st.error("Please provide both a query name and SQL text.")
+
+    with st.container():
+        st.markdown("### Existing Custom SQL Queries")
+        custom_sql_all = st.session_state.custom_sql_global.copy()
+        custom_sql_all.update(st.session_state.template_sql_global)
+        custom_sql_all.update(st.session_state.custom_sql_view)
+
+    if custom_sql_all:
+        for key, sql in custom_sql_all.items():
+            # Break long SQL statements into multiple lines
+            formatted_sql = sql.replace('\n', '\n')  # Ensure proper multi-line formatting
+            st.markdown(f"**{key}**:")
+            st.code(formatted_sql, language="sql")  # Multi-line SQL formatting
+        else:
+            st.warning("No custom SQL queries defined.")
 
 ##########################
 # Main App Layout: Tabs
@@ -251,8 +321,25 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
 
 if st.session_state.selected_columns: 
     st.subheader("Operation Builder") 
-    col1, col2 = st.columns(2)
 
+    # Define the dropdown
+    selected_option = st.selectbox(
+        "Select the Project Template: (Optional)",
+        options=["None", "DRB", "DHero"]
+    )
+    # Execute load_template_sql_global based on the selected option
+    if selected_option == "DRB":
+        load_template_sql_global("drb_template.py", "template_sql_global")
+        st.sidebar.success("DRB template loaded successfully!")
+    elif selected_option == "DHero":
+        load_template_sql_global("dhero_template.py", "template_sql_global")
+        st.sidebar.success("DHero template loaded successfully!")
+    elif selected_option == "None":
+        st.session_state.template_sql_global = {}
+        st.sidebar.info("No template selected.")
+
+    col1, col2 = st.columns(2)
+    
     with col1:
         ops_list = get_operations_list()
         selected_op = st.selectbox("Select Operation", options=ops_list)
@@ -262,6 +349,7 @@ if st.session_state.selected_columns:
 
     # Get a string representation of current filters
     filters_str = get_filters_string(st.session_state.filters) 
+
     if st.button("Insert Operation"):
         if not selected_op:
             st.error("Please select an operation.")
@@ -281,17 +369,38 @@ if st.session_state.selected_columns:
                     else:
                         placeholder = f"{{{selected_op}({selected_col})}}"
             # Append the placeholder to the building text
-            st.session_state.building_text += placeholder + "\n"
-            st.success("Operation inserted into Building Box.")  
-    st.text_area("Building Box", value=st.session_state.building_text, height=150,key="building_box_area")
+            st.session_state.building_text += placeholder + "\n" 
+            st.rerun()
+            st.sidebar.success("Operation inserted into Building Box.")
 
+    # Create two columns for displaying the building text and current state
+    col3, col4 = st.columns((3, 1))
+    with col3:
+        st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
+    with col4:
+        # Show the current state of building_text
+        st.write("Current State of Building Text:")
+        st.code(st.session_state.building_text)
 
-    if st.button("Clear Building Box"): 
-        st.session_state.building_text = ""
-        st.success("Building Box cleared.") 
+    col5, col6 = st.columns((3, 1))
+
+    with col5:
+        if st.button("Submit Building Box (after manual change)"):
+            st.session_state.building_text = st.session_state.building_box_area
+            # st.sidebar.success("Building Box submitted.")
+            st.rerun() 
             
+    with col6:       
+        if st.button("🆑 Clear Building Box"): 
+            st.session_state.building_text = ""
+            st.sidebar.success("Building Box cleared.")
+            st.rerun()
+                   
+
+
     st.text_area("Summary Output", value=st.session_state.summary_output, height=200)   
-    if st.button("Run Operations"):
+
+    if st.button("▶️ Run Operations"):
         if st.session_state.file_data is None:
             st.error("No CSV data available.")
         elif st.session_state.building_text.strip() == "":
@@ -299,11 +408,15 @@ if st.session_state.selected_columns:
         else:
             try:
                 custom_sql_all = st.session_state.custom_sql_global.copy()
+                custom_sql_all.update(st.session_state.template_sql_global)
                 custom_sql_all.update(st.session_state.custom_sql_view)
                 summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, custom_sql_all)
                 st.session_state.summary_output = summary
+                st.rerun()
             except Exception as e:
                 st.error(f"Error running operations: {e}")
+
+# Ensure the state is synchronized, you might want to use st.experimental_rerun() if needed to refresh after submission
 
 ##########################
 # Sidebar: Data & Filters
