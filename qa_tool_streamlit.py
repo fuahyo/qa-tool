@@ -239,7 +239,7 @@ if 'template_sql_global' not in st.session_state:
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
 AUTO_LOAD_ENABLED = False  # Enable to automatically load a csv file in the directory -> For faster debugging
-csv_path = "20250317_Naivas_KE_Nairobi.csv" # The default csv path for debugging
+csv_path = "20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
 
 ##########################
 # Set the page configuration
@@ -346,20 +346,20 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
         else:
             st.warning("No custom SQL queries defined.")
 
-with st.sidebar.expander("View Template SQL", expanded=False):
-    st.markdown("### Existing Templates")
-    project_sql_all = {}
-    project_sql_all.update(st.session_state.template_sql_global)
+# with st.sidebar.expander("View Template SQL", expanded=False):
+#     st.markdown("### Existing Templates")
+#     project_sql_all = {}
+#     project_sql_all.update(st.session_state.template_sql_global)
 
-    if project_sql_all:
-        for project, sql_kv in project_sql_all.items():
-            st.markdown(f"#### {project}")
-            for key, sql in sql_kv.items():
-                # Break long SQL statements into multiple lines
-                st.markdown(f"**{key}**:")
-                st.code(sql, language="sql")  # Multi-line SQL formatting
-        else:
-            st.warning("No Project Templates query was defined.")
+#     if project_sql_all:
+#         for project, sql_kv in project_sql_all.items():
+#             st.markdown(f"#### {project}")
+#             for key, sql in sql_kv.items():
+#                 # Break long SQL statements into multiple lines
+#                 st.markdown(f"**{key}**:")
+#                 st.code(sql, language="sql")  # Multi-line SQL formatting
+#         else:
+#             st.warning("No Project Templates query was defined.")
     
 
 ##########################
@@ -450,13 +450,15 @@ if st.session_state.selected_columns:
             st.sidebar.success("Operation inserted into Building Box.")
 
     # Create two columns for displaying the building text and current state
-    col3, col4 = st.columns((3, 2))
-    with col3:
-        st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
-    with col4:
-        # Show the current state of building_text
-        st.write("Current State of Building Text:")
-        st.code(st.session_state.building_text)
+    # col3, col4 = st.columns((3, 2))
+    # with col3:
+    #     st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
+    # with col4:
+    #     # Show the current state of building_text
+    #     st.write("Current State of Building Text:")
+    #     st.code(st.session_state.building_text)
+
+    st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
 
     col5, col6 = st.columns((3, 2))
 
@@ -493,6 +495,25 @@ if st.session_state.selected_columns:
                 st.rerun()
             except Exception as e:
                 st.error(f"Error running operations: {e}")
+
+    # if st.button("Copy Summary Output"):   
+    #     summary_output = st.session_state.get("summary_output", "No summary available.")
+
+    #     # Add a button with JavaScript to copy the summary output to the clipboard
+    #     copy_button = f"""
+    #         <button onclick="copyToClipboard()">Copy Summary Output</button>
+    #         <script>
+    #         function copyToClipboard() {{
+    #             navigator.clipboard.writeText(`{summary_output}`);
+    #             alert('Summary Output copied to clipboard!');
+    #         }}
+    #         </script>
+    #     """
+    #     print(summary_output)
+    #     st.markdown(copy_button, unsafe_allow_html=True)
+
+
+
 
 # Ensure the state is synchronized, you might want to use st.experimental_rerun() if needed to refresh after submission
 
