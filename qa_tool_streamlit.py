@@ -368,24 +368,23 @@ if st.session_state.selected_columns:
         st.session_state.template_sql_global = {}
         st.sidebar.info("No template selected.")
 
-    if not selected_option == "None":
-        template_ops_list = get_template_operations_list()
-        selected_template_ops = st.selectbox(
-            "Select the Template Operations: (Optional)",
-            options=template_ops_list
-        )
+    template_ops_list = get_template_operations_list()
+    selected_template_ops = st.selectbox(
+        "Select the Template Operations: (Optional)",
+        options=template_ops_list
+    )
 
-        if st.button("Insert Template Operation"):
-            if not selected_template_ops:
-                st.error("Please select an operation.")
+    if st.button("Insert Template Operation"):
+        if not selected_template_ops:
+            st.error("Please select an operation.")
+        else:
+            if filters_str:
+                placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
             else:
-                if filters_str:
-                    placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
-                else:
-                    placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
-                st.session_state.building_text += placeholder + "\n" 
-                st.sidebar.success("Template Operation inserted into Building Box.")
-                st.rerun()
+                placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
+            st.session_state.building_text += placeholder + "\n" 
+            st.sidebar.success("Template Operation inserted into Building Box.")
+            st.rerun()
 
     col1, col2 = st.columns(2)
     
