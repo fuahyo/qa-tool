@@ -104,7 +104,7 @@ def run_operations(building_text, df, filters, custom_sql):
                         params[key.strip()] = value.strip().strip('"')
                     else:
                         args.append(part.strip())
-            if op == "Custom SQL":
+            if op == "Custom SQL" or op == "Template":
                 query_name = params.get("name")
                 if not query_name:
                     results[ph] = "[Error: No query name specified]"
@@ -143,9 +143,16 @@ def get_operations_list():
     ops = basic_operations.copy()
     # Combine global and view custom SQL queries:
     custom_sql = st.session_state.custom_sql_global.copy()
-    custom_sql.update(st.session_state.template_sql_global)
     custom_sql.update(st.session_state.custom_sql_view)
     ops.extend(list(custom_sql.keys()))
+    return ops
+
+def get_template_operations_list():
+    ops = []
+    # Combine global and view custom SQL queries:
+    template_sql = {}
+    template_sql.update(st.session_state.template_sql_global)
+    ops.extend(list(template_sql.keys()))
     return ops
 
 def load_template_sql_global(file_path, session_key="template_sql_global"):
@@ -201,6 +208,8 @@ if 'custom_sql_view' not in st.session_state:
     st.session_state.custom_sql_view = {}  # only for current view
 if 'template_sql_global' not in st.session_state:
     st.session_state.template_sql_global = {}  # persistent across views
+if 'selected_project' not in st.session_state:
+    st.session_state.selected_project = None  # persistent across views
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
@@ -220,7 +229,7 @@ st.set_page_config(
 # Sidebar: File & Custom SQL Management
 ##########################
 
-@st.dialog("Confirm required field", width=400)
+@st.dialog("Confirm required field", width=600)
 def vote(df):
     all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]
     selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
@@ -315,12 +324,31 @@ with st.sidebar.expander("Manage Custom SQL", expanded=False):
         else:
             st.warning("No custom SQL queries defined.")
 
+if st.session_state.selected_project:
+    with st.sidebar.expander("View Template SQL", expanded=False):
+        st.markdown("### Existing Templates")
+        project_sql_all = {}
+        project_sql_all.update(st.session_state.template_sql_global)
+
+        if project_sql_all:
+            for key, sql in project_sql_all.items():
+                # Break long SQL statements into multiple lines
+                formatted_sql = sql.replace('\n', '\n')  # Ensure proper multi-line formatting
+                st.markdown(f"**{key}**:")
+                st.code(formatted_sql, language="sql")  # Multi-line SQL formatting
+            else:
+                st.warning("No Project Templates query was defined.")
+    
+
 ##########################
 # Main App Layout: Tabs
 ##########################
 
 if st.session_state.selected_columns: 
     st.subheader("Operation Builder") 
+
+    # Get a string representation of current filters
+    filters_str = get_filters_string(st.session_state.filters) 
 
     # Define the dropdown
     selected_option = st.selectbox(
@@ -329,14 +357,35 @@ if st.session_state.selected_columns:
     )
     # Execute load_template_sql_global based on the selected option
     if selected_option == "DRB":
+        st.session_state.selected_project = "DRB"
         load_template_sql_global("drb_template.py", "template_sql_global")
         st.sidebar.success("DRB template loaded successfully!")
     elif selected_option == "DHero":
+        st.session_state.selected_project = "DHero"
         load_template_sql_global("dhero_template.py", "template_sql_global")
         st.sidebar.success("DHero template loaded successfully!")
     elif selected_option == "None":
         st.session_state.template_sql_global = {}
         st.sidebar.info("No template selected.")
+
+    if not selected_option == "None":
+        template_ops_list = get_template_operations_list()
+        selected_template_ops = st.selectbox(
+            "Select the Template Operations: (Optional)",
+            options=template_ops_list
+        )
+
+        if st.button("Insert Template Operation"):
+            if not selected_template_ops:
+                st.error("Please select an operation.")
+            else:
+                if filters_str:
+                    placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
+                else:
+                    placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
+                st.session_state.building_text += placeholder + "\n" 
+                st.sidebar.success("Template Operation inserted into Building Box.")
+                st.rerun()
 
     col1, col2 = st.columns(2)
     
@@ -346,9 +395,6 @@ if st.session_state.selected_columns:
 
     with col2:
         selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
-
-    # Get a string representation of current filters
-    filters_str = get_filters_string(st.session_state.filters) 
 
     if st.button("Insert Operation"):
         if not selected_op:
@@ -374,7 +420,7 @@ if st.session_state.selected_columns:
             st.sidebar.success("Operation inserted into Building Box.")
 
     # Create two columns for displaying the building text and current state
-    col3, col4 = st.columns((3, 1))
+    col3, col4 = st.columns((3, 2))
     with col3:
         st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
     with col4:
@@ -382,7 +428,7 @@ if st.session_state.selected_columns:
         st.write("Current State of Building Text:")
         st.code(st.session_state.building_text)
 
-    col5, col6 = st.columns((3, 1))
+    col5, col6 = st.columns((3, 2))
 
     with col5:
         if st.button("Submit Building Box (after manual change)"):
@@ -407,10 +453,10 @@ if st.session_state.selected_columns:
             st.error("Building Box is empty.")
         else:
             try:
-                custom_sql_all = st.session_state.custom_sql_global.copy()
-                custom_sql_all.update(st.session_state.template_sql_global)
-                custom_sql_all.update(st.session_state.custom_sql_view)
-                summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, custom_sql_all)
+                sql_all = st.session_state.custom_sql_global.copy()
+                sql_all.update(st.session_state.template_sql_global)
+                sql_all.update(st.session_state.custom_sql_view)
+                summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
                 st.session_state.summary_output = summary
                 st.rerun()
             except Exception as e:
