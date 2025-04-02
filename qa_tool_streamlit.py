@@ -180,7 +180,7 @@ def get_template_operations_list():
     ops.extend(list(template_sql.keys()))
     return ops
 
-def load_template_sql_global(file_path, project_name, session_key):
+def load_template_sql_global(file_path, project_name, session_key, function_name="queries"):
     # Remove all pre-existing custom SQL
     st.session_state[session_key] = {}
 
@@ -190,15 +190,17 @@ def load_template_sql_global(file_path, project_name, session_key):
     spec.loader.exec_module(qa_template)
     
     # Instantiate the QATemplate class
-    template = qa_template.QATemplate()
-    
+    template = qa_template.QATemplate() 
     # Initialize custom_sql_global if not already set in session_state
     if session_key not in st.session_state:
         st.session_state[session_key] = {}
 
     st.session_state[session_key][project_name] = {}
-
-    for cs_name, cs_sql in template.queries.items():
+    sql_queries = getattr(template, function_name)
+    
+    # Update the session_state with the queries
+    for cs_name, cs_sql in sql_queries.items():
+    # for cs_name, cs_sql in template.function_name.items():
         st.session_state[session_key][project_name].update({cs_name: cs_sql})
 
 
@@ -227,12 +229,16 @@ if 'building_text' not in st.session_state:
     st.session_state.building_text = ""
 if 'summary_output' not in st.session_state:
     st.session_state.summary_output = ""
+if 'brand_check' not in st.session_state:
+    st.session_state.brand_check = ""
 if 'custom_sql_global' not in st.session_state:
     st.session_state.custom_sql_global = {}  # persistent across views
 if 'custom_sql_view' not in st.session_state:
     st.session_state.custom_sql_view = {}  # only for current view
 if 'template_sql_global' not in st.session_state:
     st.session_state.template_sql_global = {}  # persistent across views
+if 'template_sql_brand_check' not in st.session_state:
+    st.session_state.template_sql_brand_check = {}  # persistent across views
 # if 'selected_project' not in st.session_state:
 #     st.session_state.selected_project = None  # persistent across views
 
@@ -254,7 +260,7 @@ st.set_page_config(
 # Sidebar: File & Custom SQL Management
 ##########################
 
-@st.dialog("Confirm required field", width=600)
+@st.dialog("Confirm required field", width=800)
 def vote(df):
     all_columns = [col for col in df.columns if col not in ['Scraped_Content', 'Screenshot_Path', 'Record_ID', 'Validation']]
     selected_cols = st.multiselect("Select columns to include", options=all_columns, default=all_columns)
@@ -290,6 +296,9 @@ uploaded_file = st.sidebar.file_uploader("Confirm required field", type="csv")
 if 'dialog_open' not in st.session_state:
     st.session_state.dialog_open = True  # Show dialog initially
 
+if 'uploaded_file' not in st.session_state:
+    st.session_state.uploaded_file = None 
+
 if AUTO_LOAD_ENABLED:
     # Automatically load CSV from the directory
     csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
@@ -300,7 +309,18 @@ if AUTO_LOAD_ENABLED:
             vote(df)
 else:
     # Check if the file is uploaded manually
-    if uploaded_file is not None:
+    if uploaded_file is not None: 
+        if uploaded_file != st.session_state.uploaded_file:  # Check if it's a new file
+            st.session_state.uploaded_file = uploaded_file  # Update the uploaded file in session state
+            st.session_state.dialog_open = True  # Open the dialog again
+            st.session_state.file_data = None  # Clear previous file data
+            st.session_state.filtered_data = None  # Clear filtered data
+            st.session_state.selected_columns = []  # Reset selected columns
+            st.session_state.filters = []  # Clear any applied filters
+            st.session_state.building_text = ""  # Reset building text
+            st.session_state.summary_output = ""  # Reset summary output
+            st.session_state.brand_check = ""  # Reset brand check
+
         if "vote" not in st.session_state:
             try:
                 df = pd.read_csv(uploaded_file)
@@ -372,7 +392,11 @@ if st.session_state.selected_columns:
     # Get a string representation of current filters
     filters_str = get_filters_string(st.session_state.filters) 
 
-    load_template_sql_global("drb_template.py", "DRB", "template_sql_global")
+    load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "queries")
+    load_template_sql_global("drb_template.py", "DRB", "template_sql_brand_check", "brandQueries")
+
+    # print(st.session_state.template_sql_global)
+    # print(st.session_state.template_sql_brand_check)
     # st.sidebar.success("DRB template loaded successfully!")
 
     # # Define the dropdown
@@ -476,7 +500,8 @@ if st.session_state.selected_columns:
                    
 
 
-    st.text_area("Summary Output", value=st.session_state.summary_output, height=200)   
+    st.text_area("Summary Output", value=st.session_state.summary_output, height=400)   
+    st.text_area("Brand Check", value=st.session_state.brand_check, height=200)   
 
     if st.button("▶️ Run Operations"):
         if st.session_state.file_data is None:

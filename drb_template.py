@@ -59,14 +59,16 @@ class QATemplate:
             "country_iso": """
                 SELECT CASE 
                     WHEN EXISTS (
-                           SELECT 1 FROM data 
-                           WHERE LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]'
+                        SELECT 1 FROM data 
+                        WHERE LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]'
                     ) 
                     THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]' LIMIT 10)
-                    ELSE GROUP_CONCAT('The country ISO value is: ' || DISTINCT country_iso, ', ') 
+                        WHERE LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]' LIMIT 10)
+                    ELSE (SELECT GROUP_CONCAT('The country ISO value is: ' || country_iso, ', ') 
+                        FROM (SELECT DISTINCT country_iso FROM data))  
                 END AS iso2_check 
-                FROM data LIMIT 1;
+                FROM data 
+                LIMIT 1;
             """,
             "language": """
                 SELECT CASE 
@@ -76,7 +78,7 @@ class QATemplate:
                          ) 
                          THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
                                WHERE LENGTH(language) != 3 OR UPPER(language) NOT GLOB '[A-Z][A-Z][A-Z]' LIMIT 10)
-                         ELSE GROUP_CONCAT('The language value is: ' || DISTINCT language, ', ') 
+                         ELSE (SELECT GROUP_CONCAT('The language value is: ' || language, ', ') FROM (SELECT DISTINCT language FROM data))  
                        END AS iso639_2_check 
                 FROM data LIMIT 1;
             """,
@@ -88,7 +90,7 @@ class QATemplate:
                     ) 
                     THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
                           WHERE LENGTH(currency_code_lc) != 3 OR UPPER(currency_code_lc) NOT GLOB '[A-Z][A-Z][A-Z]' LIMIT 10)
-                    ELSE GROUP_CONCAT('The currency value is: ' || DISTINCT currency_code_lc, ', ') 
+                    ELSE (SELECT GROUP_CONCAT('The currency value is: ' || currency_code_lc, ', ') FROM (SELECT DISTINCT currency_code_lc FROM data)) 
                     END AS iso4217_check 
                 FROM data LIMIT 1;
             """,
@@ -108,7 +110,8 @@ class QATemplate:
             "url_duplicate": """
                 SELECT CASE 
                     WHEN COUNT(url) > COUNT(DISTINCT url) 
-                    THEN (
+                    THEN 'Here are the competitor Ids that failed this validation:'
+                    || (
                         SELECT GROUP_CONCAT(competitor_product_id) FROM (
                             SELECT competitor_product_id FROM data 
                             WHERE url IN (
@@ -237,6 +240,16 @@ class QATemplate:
                 SELECT 'The count of sub-category in this output is ' || COUNT(DISTINCT sub_category) || ' sub-categories.' AS sub_category_count 
                 FROM data LIMIT 1;
             """
+        }
+        self.brandQueries = {
+            "smalles_count_brand": """
+                SELECT brand, COUNT(*) AS brand_count
+                FROM data
+                GROUP BY brand
+                ORDER BY brand_count ASC
+                LIMIT 1;
+            """
+            
         }
 
     def run_all_checks(self, connection: sqlite3.Connection) -> dict:
