@@ -510,13 +510,18 @@ if st.session_state.selected_columns:
             st.error("Building Box is empty.")
         else:
             try:
+                sql_brand_check = st.session_state.template_sql_brand_check.copy()
                 sql_all = st.session_state.custom_sql_global.copy()
                 sql_all.update(st.session_state.template_sql_global)
                 sql_all.update(st.session_state.custom_sql_view)
+                # print(sql_all)
+                # print(sql_brand_check)
                 st.info("Executing operation...")
                 summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
+                brandCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_brand_check)
                 st.success("Done!")
                 st.session_state.summary_output = summary
+                st.session_state.brand_check = brandCheck
                 st.rerun()
             except Exception as e:
                 st.error(f"Error running operations: {e}")

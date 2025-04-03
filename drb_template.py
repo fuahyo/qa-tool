@@ -243,11 +243,25 @@ class QATemplate:
         }
         self.brandQueries = {
             "smalles_count_brand": """
-                SELECT brand, COUNT(*) AS brand_count
+                SELECT 'The smalles count brand value is: "' || brand || '" with total count is: ' || COUNT(brand) AS brand_count
                 FROM data
                 GROUP BY brand
-                ORDER BY brand_count ASC
+                ORDER BY COUNT(*) ASC
                 LIMIT 1;
+            """,
+            "largest_count_brand": """
+                SELECT 'The largest count brand value is: "' || brand || '" with total count is: ' || COUNT(brand) AS brand_count
+                FROM data
+                GROUP BY brand
+                ORDER BY COUNT(brand) DESC
+                LIMIT 1;
+            """,
+            "random_count_brand": """
+                SELECT 'brand: "' || brand || '" --> total count: ' || COUNT(*) AS brand_count  
+                FROM data
+                GROUP BY brand
+                ORDER BY RANDOM()
+                LIMIT 3;
             """
             
         }
