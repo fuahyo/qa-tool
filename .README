@@ -1,0 +1,71 @@
+# QA Data Tool
+
+## Project Overview
+The **QA Data Tool** is an interactive application designed to assist data quality assurance professionals with the analysis and validation of datasets. Utilizing **Streamlit** and **Python with Pandas**, this tool simplifies the process of filtering, querying, and understanding data quality metrics. The tool aims to address common pitfalls in data handling, such as data inaccuracies, incomplete records, and adherence to data standards, thereby ensuring higher reliability and integrity in data-driven decisions.
+
+## Features
+- **Data Upload**: Easily upload CSV files to initialize quality checks.
+- **Dynamic Filtering**: Apply multiple filters on data based on various conditions (e.g., equals, contains).
+- **Custom Queries**: Execute SQL-style queries to derive insights from data seamlessly.
+- **Real-Time Analysis**: Get immediate feedback on the dataset with computed metrics (e.g., total records, unique counts).
+- **User-Friendly Interface**: Built with Streamlit, ensuring a straightforward and responsive user experience.
+- **Data Operations Builder**: Construct complex queries by combining various operations interactively.
+- **Session State Maintenance**: Keeps track of user inputs and settings, ensuring a smooth workflow.
+
+## Installation Instructions
+
+### Prerequisites
+- **Python**: Version 3.6 or higher.
+- **Libraries**: Ensure that you have the latest versions of the following libraries:
+  - `pandas` 
+  - `streamlit`
+  - `sqlite3` (comes with Python)
+
+### Installation Commands
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/DataHenHQ/qa-tool.git
+   cd qa-tool
+   ```
+2. Install the required libraries using pip:
+   ```bash
+   pip install streamlit==1.44.1
+   ```
+   ```bash
+   pip install pandas==2.2.3
+   ```
+
+## Code Setup
+### Configuration
+1. Ensure the necessary CSV files are present in the project directory (if required for testing).
+2. Modify any settings or parameters as needed within the code.
+
+### Running the Application Locally
+To start the application, use the following command:
+```bash
+streamlit run qa_tool_streamlit.py
+```
+This will launch a local server and open the application in your default web browser.
+
+## Usage Instructions
+1. **Uploading Data Files**: Click on the file upload button in the sidebar to select a CSV file for analysis.
+2. **User Interface Overview**:
+   - The sidebar allows navigation through data operations, custom SQL management, and current filters.
+   - The main area displays the operation builder, summary output, and record details.
+3. **Performing Common Tasks**:
+   - **Filter Data**: Use the filter options to slice the data based on specific criteria.
+   - **Run Operations**: Add operations to the "Building Box" and click "Run Operations" to execute them against the dataset.
+
+## Quick Reference Guide
+- **Keyboard Shortcuts**: Use the buttons provided on the interface for quick navigation.
+- **Troubleshooting Tips**: In case of errors, check the console logs and ensure the CSV file format matches expected input formats.
+- **Best Practices**: Always verify data types (e.g., numeric vs. string) in your CSV to avoid analysis errors.
+
+## Contributing
+Interested in contributing? Please follow these guidelines:
+- Adhere to PEP 8 coding standards.
+- Open an issue for discussion before submitting a pull request.
+- Ensure any new features are well documented and tested.
+
+## License Information
+This project is licensed under the MIT License. You are free to use, modify, and distribute the code as long as proper attribution is given.
