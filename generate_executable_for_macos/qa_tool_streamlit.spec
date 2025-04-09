@@ -8,7 +8,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ('qa_tool_streamlit.py', '.'),
-        ('drb_template.py', '.'),
+        ('drb_template.py', '.')
     ], 
     hiddenimports=[
         'streamlit',
