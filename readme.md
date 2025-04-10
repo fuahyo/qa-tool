@@ -1,8 +1,6 @@
-# 🧪 QA Data Tool
+# 🧪 QA-Tool
 
-The **QA Data Tool** is a powerful web application built using **Streamlit** and **Pandas** to streamline data validation and quality assurance workflows.
-
-It enables users to upload CSV files, apply filters, build and run custom operations dynamically — all in a browser-based interface.
+The **QA-Tool** is a powerful web application built using **Streamlit** and **Pandas** to streamline data validation and quality assurance workflows. This tool allows users to perform various operations on data, apply filters, and execute custom SQL queries dynamically. It is designed to enhance the workflow for QA teams by offering a user-friendly interface and data exploration capabilities.
 
 ---
 
@@ -29,29 +27,44 @@ Built with:
 - Internet access (for package installation)
 - Git (if cloning from a repository)
 
-You can either install the project **manually on macOS/Linux**, or use the **automated batch file for Windows** users.
+You can either install the project **manually on macOS/Linux**, or use the **automated batch file for Windows/Linux** users.
 
 ---
 
-## 💻 Installation (Cross-Platform)
+## 💻 Before Installation (Cross-Platform)
 
-### 🔃 Clone the Repository
+### 🔃 Clone or Download the Repository
+
+You can either download the ZIP file from GitHub and extract it, or use Git:
+
+**Using Git (Recommended):**
 
 ```bash
 git clone https://github.com/DataHenHQ/qa-tool.git
 cd qa-tool
 ```
 
-### 🌐 Install Python (if needed)
+**Or manually:**
 
-Download Python for your platform from:  
+1. Visit [https://github.com/DataHenHQ/qa-tool](https://github.com/DataHenHQ/qa-tool)  
+2. Click **Code → Download ZIP**
+3. Extract the ZIP file to a location of your choice
+
+---
+
+### 🌐 Install Python (if not already installed)
+
+Download the appropriate Python installer for your operating system from:  
 👉 [https://www.python.org/downloads/](https://www.python.org/downloads/)
 
-During installation on **Windows**, ensure you check:
+> ⚠️ **Important for Windows users:**  
+During installation, make sure to **check this box**:
 
 ```
 [✓] Add Python to PATH
 ```
+
+This ensures Python can be used from the command line.
 
 ---
 
