@@ -1,2 +1,5 @@
 .venv
 venv
+dump/
+.gitignore
+__pycache__/

@@ -335,36 +335,36 @@ else:
         else:
             st.sidebar.success("Data loaded successfully!")
 
-with st.sidebar.expander("Manage Custom SQL", expanded=False):
-    st.write("### Add New Custom SQL")
-    with st.form("add_custom_sql_form"):
-        cs_name = st.text_input("Query Name")
-        cs_sql = st.text_area("SQL Query", value="-- Write your SQL query here.")
-        cs_scope = st.radio("Scope", options=["global", "view"], index=0)
-        submitted_cs = st.form_submit_button("Add Custom SQL")
-        if submitted_cs:
-            if cs_name and cs_sql:
-                if cs_scope == "global":
-                    st.session_state.custom_sql_global[cs_name] = cs_sql
-                else:
-                    st.session_state.custom_sql_view[cs_name] = cs_sql
-                st.success("Custom SQL added!")
-                time.sleep(2)
-                st.rerun()
-            else:
-                st.error("Please provide both a query name and SQL text.")
+# with st.sidebar.expander("Manage Custom SQL", expanded=False):
+#     st.write("### Add New Custom SQL")
+#     with st.form("add_custom_sql_form"):
+#         cs_name = st.text_input("Query Name")
+#         cs_sql = st.text_area("SQL Query", value="-- Write your SQL query here.")
+#         cs_scope = st.radio("Scope", options=["global", "view"], index=0)
+#         submitted_cs = st.form_submit_button("Add Custom SQL")
+#         if submitted_cs:
+#             if cs_name and cs_sql:
+#                 if cs_scope == "global":
+#                     st.session_state.custom_sql_global[cs_name] = cs_sql
+#                 else:
+#                     st.session_state.custom_sql_view[cs_name] = cs_sql
+#                 st.success("Custom SQL added!")
+#                 time.sleep(2)
+#                 st.rerun()
+#             else:
+#                 st.error("Please provide both a query name and SQL text.")
 
-    with st.container():
-        st.markdown("### Existing Custom SQL Queries")
-        custom_sql_all = st.session_state.custom_sql_global.copy()
-        custom_sql_all.update(st.session_state.custom_sql_view)
+#     with st.container():
+#         st.markdown("### Existing Custom SQL Queries")
+#         custom_sql_all = st.session_state.custom_sql_global.copy()
+#         custom_sql_all.update(st.session_state.custom_sql_view)
 
-    if custom_sql_all:
-        for key, sql in custom_sql_all.items():
-            st.markdown(f"**{key}**:")
-            st.code(sql, language="sql")  # Multi-line SQL formatting
-        else:
-            st.warning("No custom SQL queries defined.")
+#     if custom_sql_all:
+#         for key, sql in custom_sql_all.items():
+#             st.markdown(f"**{key}**:")
+#             st.code(sql, language="sql")  # Multi-line SQL formatting
+#         else:
+#             st.warning("No custom SQL queries defined.")
 
 # with st.sidebar.expander("View Template SQL", expanded=False):
 #     st.markdown("### Existing Templates")
