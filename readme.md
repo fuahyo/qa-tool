@@ -1,65 +1,201 @@
-# QA Data Tool
+# 🧪 QA Data Tool
 
-## Project Description
-The QA Data Tool is a powerful web application built using Streamlit and Pandas to facilitate data validation and quality assurance processes. This tool allows users to perform various operations on data, apply filters, and execute custom SQL queries dynamically. It is designed to streamline the workflow for QA teams by providing a user-friendly interface and real-time data manipulation capabilities.
+The **QA Data Tool** is a powerful web application built using **Streamlit** and **Pandas** to streamline data validation and quality assurance workflows.
 
+It enables users to upload CSV files, apply filters, build and run custom operations dynamically — all in a browser-based interface.
 
+---
 
-## Prerequisites
-Before getting started, ensure you have the following:
-- **Clone the repositor**:
-   ```bash
-   git clone https://github.com/DataHenHQ/qa-tool.git
-   cd qa-tool
-   ```
-- **Python version**: 3.7 or later 
-- **Necessary packages**:
-  - Streamlit version `1.44.1`
-  - Pandas version `2.2.3`
+## 📦 Project Description
 
+This tool allows QA teams and data analysts to:
 
+- Upload and preview CSV files
+- Select columns for analysis
+- Apply filters using form-based inputs
+- Construct operations dynamically and execute them
+- View real-time results instantly
 
-## Environment Setup
-To set up your environment for the QA Data Tool, follow these steps:
+Built with:
+
+- `streamlit==1.44.1`
+- `pandas==2.2.3`
+
+---
+
+## ✅ Prerequisites
+
+- Python 3.7 or newer
+- Internet access (for package installation)
+- Git (if cloning from a repository)
+
+You can either install the project **manually on macOS/Linux**, or use the **automated batch file for Windows** users.
+
+---
+
+## 💻 Installation (Cross-Platform)
+
+### 🔃 Clone the Repository
+
+```bash
+git clone https://github.com/DataHenHQ/qa-tool.git
+cd qa-tool
+```
+
+### 🌐 Install Python (if needed)
+
+Download Python for your platform from:  
+👉 [https://www.python.org/downloads/](https://www.python.org/downloads/)
+
+During installation on **Windows**, ensure you check:
+
+```
+[✓] Add Python to PATH
+```
+
+---
+
+## ⚙️ Setup Instructions (macOS / Linux)
+
 1. **Create a virtual environment**:
    ```bash
    python -m venv qa_data_tool_env
    ```
-2. **Activate the virtual environment**:
-   - On Windows:
-     ```bash
-     qa_data_tool_env\Scripts\activate
-     ```
-   - On macOS and Linux:
-     ```bash
-     source qa_data_tool_env/bin/activate
-     ```
-3. **Install the required packages**:
+
+2. **Activate the environment**:
+   ```bash
+   source qa_data_tool_env/bin/activate
+   ```
+
+3. **Install required packages**:
    ```bash
    pip install streamlit==1.44.1
    pip install pandas==2.2.3
    ```
 
+4. **Run the app**:
+   ```bash
+   streamlit run qa_tool_streamlit.py
+   ```
 
+---
 
-## Installation Instructions
-To install the necessary dependencies, run the following commands in your terminal: 
--**Code Overview**
-    The main Python file for the project is `qa_tool_streamlit.py`. This file serves as a single-page application that handles the entire user interface and all backend logic, utilizing Streamlit for display and Pandas for data manipulation.
--**Usage Instructions**
-    To run the application, execute the following command in your terminal:
-    ```bash
-    streamlit run qa_tool_streamlit.py
-    ```
+## 🪟 Setup Instructions (Windows)
 
+### 1️⃣ Install Python
 
-Additional configurations or parameters are not required for basic usage. The application will automatically launch in your default web browser.
+- Download from [python.org](https://www.python.org/downloads/windows/)
+- Run the installer  
+- ✅ **IMPORTANT**: Check the box:
+  ```
+  [✓] Add Python to PATH
+  ```
+- Click **Install Now**
 
---
+Verify installation via Command Prompt:
 
-# Example Usage
-Once the application is running:
-1. Upload a CSV file for processing.
-2. Select columns to include in analysis.
-3. Apply filters using the custom form.
-4. Insert operations using the operation builder and hit "Run Operations" to see the results.
+```cmd
+python --version
+pip --version
+```
+
+---
+
+### 2️⃣ Setup the Project Folder
+
+Make sure the following files exist in your project folder:
+
+```
+your_project/
+├── qa_tool_streamlit.py
+├── drb_template.py         # (if applicable)
+├── requirements.txt        # (optional but recommended)
+├── run_qa_tool.bat         # Windows launcher
+└── README.md
+```
+
+---
+
+### 3️⃣ Run the QA Tool (Windows Only)
+
+Double-click `run_qa_tool.bat` to:
+
+- Create and activate a virtual environment
+- Install required Python packages
+- Launch the Streamlit app
+
+Alternatively, run it manually:
+
+```cmd
+cd path\to\your_project
+run_qa_tool.bat
+```
+
+The app will launch in your default browser at:
+👉 [http://localhost:8501](http://localhost:8501)
+
+---
+
+### 4️⃣ After You’re Done
+
+- Stop the app with `Ctrl + C` in the terminal
+- ❌ Close the Command Prompt to release the virtual environment
+
+---
+
+## 🚀 Example Workflow
+
+1. Launch the tool
+2. Upload a `.csv` file
+3. Select desired columns
+4. Apply any filters
+5. Use the operation builder
+6. Click “Run Operations” to see processed data
+
+---
+
+## 🧠 Project Structure
+
+- `qa_tool_streamlit.py`: Main app logic and interface
+- `drb_template.py`: Template logic (if applicable)
+- `requirements.txt`: Dependencies list
+- `run_qa_tool.bat`: Easy launcher for Windows
+
+---
+
+## 🛠 Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| `python` not recognized | Python not installed or not added to PATH |
+| `streamlit` not found | Run `pip install streamlit` |
+| Browser doesn’t open | Visit [http://localhost:8501](http://localhost:8501) manually |
+| Permission error | Right-click `.bat` and select **"Run as Administrator"** |
+
+---
+
+## 🔁 Repeat Usage
+
+Just re-run:
+
+- On macOS/Linux:  
+  ```bash
+  source qa_data_tool_env/bin/activate
+  streamlit run qa_tool_streamlit.py
+  ```
+
+- On Windows:  
+  Double-click `run_qa_tool.bat`
+
+---
+
+## 📞 Need Help?
+
+If you face any issues or bugs, feel free to:
+
+- Open an issue on the repository
+- Reach out to the project maintainer
+
+---
+
+Happy Quality Analyzing! 🔍
