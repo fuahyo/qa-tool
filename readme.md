@@ -143,6 +143,60 @@ The app will launch in your default browser at:
 
 ---
 
+
+## 🐧 Setup Instructions (Linux / macOS)
+
+### 1️⃣ Install Python (if not installed)
+
+Most Linux/macOS systems come with Python preinstalled. To check:
+
+```bash
+python3 --version
+```
+
+If not found, install Python 3.7+ using your package manager:
+
+- On **Debian/Ubuntu**:
+  ```bash
+  sudo apt update
+  sudo apt install python3 python3-venv python3-pip
+  ```
+
+- On **macOS** (recommended via Homebrew):
+  ```bash
+  brew install python
+  ```
+
+### 2️⃣ Make the Launcher Executable
+
+Navigate to your project directory and run:
+
+```bash
+chmod +x run_qa_tool.sh
+```
+
+### 3️⃣ Run the QA Tool
+
+```bash
+./run_qa_tool.sh
+```
+
+This script will:
+
+- Create and activate a virtual environment (if not already created)
+- Install dependencies from `requirements.txt` (or install `streamlit` if missing)
+- Launch the Streamlit app in your default browser
+
+---
+
+### 🛑 When You're Done
+
+- Stop the Streamlit server with `Ctrl + C` in your terminal
+- The script will automatically deactivate the virtual environment after exit
+
+---
+
+
 ## 🚀 Example Workflow
 
 1. Launch the tool
