@@ -5,7 +5,7 @@ class QATemplate:
         self.queries = {
             "total_count": """
                 SELECT 'The total count in this new refresh CSV output is ' || 
-                COUNT(competitor_name) || ' products.' AS total_count FROM data;
+                COUNT(competitor_name) || ' products. Compared to the last refresh __. Validated []' AS total_count FROM data;
             """,
             "timestamp_check": """
                 SELECT CASE 
@@ -217,7 +217,7 @@ class QATemplate:
                 FROM data LIMIT 1;
             """,
             "category_count": """
-                SELECT 'There are ' || COUNT(DISTINCT category) || ' categories in the output' AS category_count 
+                SELECT 'There are ' || COUNT(DISTINCT category) || ' categories in the output. Compared to the last refresh __. Validated []' AS category_count 
                 FROM data LIMIT 1;
             """,
             "category_id": """
@@ -339,11 +339,11 @@ class QATemplate:
                 FROM data LIMIT 1;
             """,
             "sub_category_validation": """
-                SELECT 'There are ' || COUNT(DISTINCT sub_category) || ' sub-categories in the output.' AS sub_category_validation 
+                SELECT 'There are ' || COUNT(DISTINCT sub_category) || ' sub-categories in the output. Compared to the last refresh __. Validated []' AS sub_category_validation 
                 FROM data LIMIT 1;
             """,
             "sub_category_count": """
-                SELECT 'The count of sub-category in this output is ' || COUNT(DISTINCT sub_category) || ' sub-categories.' AS sub_category_count 
+                SELECT 'The count of sub-category in this output is ' || COUNT(DISTINCT sub_category) || ' sub-categories. Compared to the last refresh __. Validated []' AS sub_category_count 
                 FROM data LIMIT 1;
             """
         }
