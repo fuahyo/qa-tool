@@ -634,4 +634,9 @@ with st.sidebar:
             record_df.columns = ["Field", "Value"]  # Rename columns for clarity
 
             # Display as a scrollable dataframe with fixed-width
-            st.dataframe(record_df, height=2000, use_container_width=True)
+            row_height = 35
+            num_rows = len(record_df)
+            table_height = min(600, row_height * num_rows + 35)  # max height cap for usability
+
+            st.dataframe(record_df, height=table_height, use_container_width=True)
+            # st.dataframe(record_df, height=2000, use_container_width=True)

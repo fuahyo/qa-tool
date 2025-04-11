@@ -9,11 +9,22 @@ class QATemplate:
             """,
             "timestamp_check": """
                 SELECT CASE 
-                    WHEN EXISTS (SELECT 1 FROM data WHERE scraped_at_timestamp NOT LIKE '____-__-__ __:__:__')
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE scraped_at_timestamp NOT LIKE '____-__-__ __:__:__' LIMIT 10)
+                    WHEN EXISTS (SELECT 1 FROM data WHERE scraped_at_timestamp NOT LIKE '____-__-__ __:__:__') 
+                    THEN (
+                        WITH bad_timestamps AS (
+                            SELECT competitor_product_id FROM data 
+                            WHERE scraped_at_timestamp NOT LIKE '____-__-__ __:__:__' 
+                            LIMIT 11
+                        )
+                        SELECT CASE 
+                            WHEN (SELECT COUNT(*) FROM bad_timestamps) > 10
+                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM bad_timestamps LIMIT 10)) || ', ...'
+                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM bad_timestamps)
+                        END
+                    )
                     ELSE 'The scraped_at_timestamp is set correctly as per requirements.' 
-                END AS timestamp_check FROM data LIMIT 1;
+                END AS timestamp_check 
+                FROM data LIMIT 1;
             """,
             "competitor_name": """
                 SELECT 'The competitor_name is set to ' || 
@@ -32,7 +43,52 @@ class QATemplate:
                     SELECT 'competitor_name' AS column_name, 1 AS position 
                     UNION ALL SELECT 'competitor_type', 2 
                     UNION ALL SELECT 'store_name', 3 
-                    -- add other columns as needed...
+                    UNION ALL SELECT 'store_id', 4 
+                    UNION ALL SELECT 'country_iso', 5 
+                    UNION ALL SELECT 'language', 6 
+                    UNION ALL SELECT 'currency_code_lc', 7 
+                    UNION ALL SELECT 'scraped_at_timestamp', 8 
+                    UNION ALL SELECT 'competitor_product_id', 9 
+                    UNION ALL SELECT 'name', 10 
+                    UNION ALL SELECT 'brand', 11 
+                    UNION ALL SELECT 'category_id', 12 
+                    UNION ALL SELECT 'category', 13 
+                    UNION ALL SELECT 'sub_category', 14 
+                    UNION ALL SELECT 'customer_price_lc', 15 
+                    UNION ALL SELECT 'base_price_lc', 16 
+                    UNION ALL SELECT 'has_discount', 17 
+                    UNION ALL SELECT 'discount_percentage', 18 
+                    UNION ALL SELECT 'rank_in_listing', 19 
+                    UNION ALL SELECT 'page_number', 20
+                    UNION ALL SELECT 'product_pieces', 21 
+                    UNION ALL SELECT 'size_std', 22 
+                    UNION ALL SELECT 'size_unit_std', 23 
+                    UNION ALL SELECT 'description', 24 
+                    UNION ALL SELECT 'img_url', 25 
+                    UNION ALL SELECT 'barcode', 26 
+                    UNION ALL SELECT 'sku', 27 
+                    UNION ALL SELECT 'url', 28 
+                    UNION ALL SELECT 'is_available', 29 
+                    UNION ALL SELECT 'crawled_source', 30 
+                    UNION ALL SELECT 'is_promoted', 31 
+                    UNION ALL SELECT 'type_of_promotion', 32 
+                    UNION ALL SELECT 'promo_attributes', 33 
+                    UNION ALL SELECT 'is_private_label', 34 
+                    UNION ALL SELECT 'latitude', 35 
+                    UNION ALL SELECT 'longitude', 36 
+                    UNION ALL SELECT 'reviews', 37 
+                    UNION ALL SELECT 'store_reviews', 38 
+                    UNION ALL SELECT 'item_attributes', 39 
+                    UNION ALL SELECT 'item_identifiers', 40
+                    UNION ALL SELECT 'country_of_origin', 41
+                    UNION ALL SELECT 'variants', 42 
+                    UNION ALL SELECT 'allergens', 43 
+                    UNION ALL SELECT 'nutrition_facts', 44 
+                    UNION ALL SELECT 'ingredients', 45 
+                    UNION ALL SELECT 'dimensions', 46 
+                    UNION ALL SELECT 'img_url_2', 47 
+                    UNION ALL SELECT 'img_url_3', 48 
+                    UNION ALL SELECT 'img_url_4', 49
                 ), actual_columns AS (
                     SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position 
                     FROM pragma_table_info('data')
@@ -129,13 +185,33 @@ class QATemplate:
                     WHEN EXISTS (
                         SELECT 1 FROM data WHERE crawled_source = 'APP' AND (url IS NOT NULL AND url != '')
                     ) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE crawled_source = 'APP' AND (url IS NOT NULL AND url != '') LIMIT 10)
+                    THEN (
+                        WITH unexpected_app_url AS (
+                            SELECT competitor_product_id FROM data 
+                            WHERE crawled_source = 'APP' AND (url IS NOT NULL AND url != '')
+                            LIMIT 11
+                        )
+                        SELECT CASE 
+                            WHEN (SELECT COUNT(*) FROM unexpected_app_url) > 10
+                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM unexpected_app_url LIMIT 10)) || ', ...'
+                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM unexpected_app_url)
+                        END
+                    )
                     WHEN EXISTS (
                         SELECT 1 FROM data WHERE crawled_source = 'WEB' AND (url IS NULL OR url = '')
                     ) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE crawled_source = 'WEB' AND (url IS NULL OR url = '') LIMIT 10)
+                    THEN (
+                        WITH missing_web_url AS (
+                            SELECT competitor_product_id FROM data 
+                            WHERE crawled_source = 'WEB' AND (url IS NULL OR url = '')
+                            LIMIT 11
+                        )
+                        SELECT CASE 
+                            WHEN (SELECT COUNT(*) FROM missing_web_url) > 10
+                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM missing_web_url LIMIT 10)) || ', ...'
+                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM missing_web_url)
+                        END
+                    )
                     ELSE 'URL condition is correct' 
                 END AS url_check_status 
                 FROM data LIMIT 1;
@@ -210,8 +286,18 @@ class QATemplate:
             "available_check": """
                 SELECT CASE 
                     WHEN EXISTS (SELECT 1 FROM data WHERE is_available IS NULL) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE is_available IS NULL LIMIT 10)
+                    THEN (SELECT 
+                            CASE 
+                                WHEN COUNT(*) > 10 THEN 
+                                    (SELECT GROUP_CONCAT(competitor_product_id || ', ...') 
+                                    FROM (SELECT competitor_product_id FROM data 
+                                        WHERE is_available IS NULL 
+                                        LIMIT 10))
+                                ELSE 
+                                    (SELECT GROUP_CONCAT(competitor_product_id) 
+                                    FROM data WHERE is_available IS NULL LIMIT 10)
+                            END
+                        FROM data WHERE is_available IS NULL)
                     ELSE 'The value is either TRUE or FALSE.' 
                 END AS available_check 
                 FROM data LIMIT 1;
@@ -221,13 +307,33 @@ class QATemplate:
                     WHEN EXISTS (
                         SELECT 1 FROM data WHERE crawled_source = 'WEB' AND (img_url IS NULL OR img_url = '')
                     ) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE crawled_source = 'WEB' AND (img_url IS NULL OR img_url = '') LIMIT 10)
+                    THEN (
+                        WITH missing_web_img AS (
+                            SELECT competitor_product_id FROM data 
+                            WHERE crawled_source = 'WEB' AND (img_url IS NULL OR img_url = '')
+                            LIMIT 11
+                        )
+                        SELECT CASE 
+                            WHEN (SELECT COUNT(*) FROM missing_web_img) > 10
+                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM missing_web_img LIMIT 10)) || ', ...'
+                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM missing_web_img)
+                        END
+                    )
                     WHEN EXISTS (
                         SELECT 1 FROM data WHERE crawled_source = 'APP' AND (img_url IS NOT NULL AND img_url != '')
                     ) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE crawled_source = 'APP' AND (img_url IS NOT NULL AND img_url != '') LIMIT 10)
+                    THEN (
+                        WITH unexpected_app_img AS (
+                            SELECT competitor_product_id FROM data 
+                            WHERE crawled_source = 'APP' AND (img_url IS NOT NULL AND img_url != '')
+                            LIMIT 11
+                        )
+                        SELECT CASE 
+                            WHEN (SELECT COUNT(*) FROM unexpected_app_img) > 10
+                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM unexpected_app_img LIMIT 10)) || ', ...'
+                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM unexpected_app_img)
+                        END
+                    )
                     ELSE 'Image URL link is accessible.' 
                 END AS img_url_check 
                 FROM data LIMIT 1;
