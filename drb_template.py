@@ -33,8 +33,20 @@ class QATemplate:
             "competitor_type": """
                 SELECT CASE 
                     WHEN EXISTS (SELECT 1 FROM data WHERE competitor_type != 'dmart')
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE competitor_type != 'dmart' LIMIT 10)
+                    THEN 'Here the list of competitor_type where not set as "DMART": ' || (
+                        SELECT 
+                            CASE 
+                                WHEN COUNT(*) > 10 THEN 
+                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ') || ', ...'
+                                    FROM (SELECT competitor_product_id FROM data 
+                                        WHERE competitor_type != 'dmart' LIMIT 10))
+                                ELSE 
+                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ')
+                                    FROM (SELECT competitor_product_id FROM data 
+                                        WHERE competitor_type != 'dmart'))
+                            END
+                        FROM data WHERE competitor_type != 'dmart'
+                    )
                     ELSE 'The competitor_type is set to dmart.' 
                 END AS competitor_type_check FROM data LIMIT 1;
             """,
@@ -226,11 +238,32 @@ class QATemplate:
                         SELECT 1 FROM data GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
                     ) 
                     THEN (
-                        SELECT GROUP_CONCAT(competitor_product_id) FROM data 
+                        SELECT 
+                            CASE 
+                                WHEN COUNT(*) > 10 THEN 
+                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ') || ', ...'
+                                    FROM (
+                                        SELECT competitor_product_id FROM data 
+                                        WHERE category IN (
+                                            SELECT category FROM data 
+                                            GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
+                                        ) LIMIT 10
+                                    ))
+                                ELSE 
+                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ')
+                                    FROM (
+                                        SELECT competitor_product_id FROM data 
+                                        WHERE category IN (
+                                            SELECT category FROM data 
+                                            GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
+                                        )
+                                    ))
+                            END
+                        FROM data 
                         WHERE category IN (
                             SELECT category FROM data 
                             GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
-                        ) LIMIT 10
+                        )
                     )
                     ELSE 'The category_id aligned with the category' 
                 END AS alignment_status 
@@ -277,10 +310,12 @@ class QATemplate:
                     ELSE 'The discount percentage formula aligned with the spec correctly.' 
                 END AS discount_percentage_check 
                 FROM data LIMIT 1;
-            """,
+            """, 
             "private_label": """
-                SELECT COUNT(CASE WHEN is_private_label = 'TRUE' THEN 1 END) || ' products are being listed as TRUE. ' || 
-                       COUNT(CASE WHEN is_private_label = 'FALSE' THEN 1 END) || ' products are being listed as FALSE.' AS private_label_counts 
+                SELECT COUNT(CASE WHEN is_private_label = 'TRUE' THEN 1 END) || ' products are being listed as TRUE. \n' || 
+                       COUNT(CASE WHEN is_private_label = 'FALSE' THEN 1 END) || ' products are being listed as FALSE. \n' ||
+                       COUNT(CASE WHEN is_private_label IS NULL OR (LOWER(is_private_label) NOT IN ('true', 'false') AND is_private_label NOT IN (0,1)) THEN 1 END) || ' products are invalid.' 
+                    AS private_label_counts 
                 FROM data LIMIT 1;
             """,
             "available_check": """
