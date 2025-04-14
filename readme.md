@@ -68,7 +68,7 @@ This ensures Python can be used from the command line.
 
 ---
 
-## ⚙️ Setup Instructions (macOS / Linux)
+## ⚙️ Setup Instructions (Manual)
 
 1. **Create a virtual environment**:
    ```bash
@@ -93,9 +93,9 @@ This ensures Python can be used from the command line.
 
 ---
 
-## 🪟 Setup Instructions (Windows)
+## 🪟 Setup Instructions (Automatic for Windows)
 
-### 1️⃣ Install Python
+### 1️. Install Python
 
 - Download from [python.org](https://www.python.org/downloads/windows/)
 - Run the installer  
@@ -105,51 +105,43 @@ This ensures Python can be used from the command line.
   ```
 - Click **Install Now**
 
-Verify installation via Command Prompt:
+- Verify installation via Command Prompt:
+    ```cmd
+    python --version
+    pip --version
+    ```
 
-```cmd
-python --version
-pip --version
-```
+### 2️. Setup the Project Folder
 
----
+- Make sure the following files exist in your project folder:
+    ```
+    your_project/
+    ├── qa_tool_streamlit.py
+    ├── drb_template.py         # (if applicable)
+    ├── requirements.txt        # (optional but recommended)
+    ├── run_qa_tool.bat         # Windows launcher
+    ├── run_qa_tool.sh          # Linux/Macos launcher
+    └── README.md
+    ```
 
-### 2️⃣ Setup the Project Folder
+### 3️. Run the QA Tool (Windows Only)
+-   Double-click `run_qa_tool.bat` to:
+    - Create and activate a virtual environment
+    - Install required Python packages
+    - Launch the Streamlit app
 
-Make sure the following files exist in your project folder:
+    Alternatively, run it manually:
 
-```
-your_project/
-├── qa_tool_streamlit.py
-├── drb_template.py         # (if applicable)
-├── requirements.txt        # (optional but recommended)
-├── run_qa_tool.bat         # Windows launcher
-└── README.md
-```
+    ```cmd
+    cd path\to\your_project
+    run_qa_tool.bat
+    ```
 
----
-
-### 3️⃣ Run the QA Tool (Windows Only)
-
-Double-click `run_qa_tool.bat` to:
-
-- Create and activate a virtual environment
-- Install required Python packages
-- Launch the Streamlit app
-
-Alternatively, run it manually:
-
-```cmd
-cd path\to\your_project
-run_qa_tool.bat
-```
-
-The app will launch in your default browser at:
+    The app will launch in your default browser at:
 👉 [http://localhost:8501](http://localhost:8501)
 
----
 
-### 4️⃣ After You’re Done
+### 4️. After You’re Done
 
 - Stop the app with `Ctrl + C` in the terminal
 - ❌ Close the Command Prompt to release the virtual environment
@@ -157,17 +149,15 @@ The app will launch in your default browser at:
 ---
 
 
-## 🐧 Setup Instructions (Linux / macOS)
+## 🐧 Setup Instructions (Automatic for Linux / macOS)
 
-### 1️⃣ Install Python (if not installed)
+### 1️. Install Python (if not installed)
+-   Most Linux/macOS systems come with Python preinstalled. To check:
+    ```bash
+    python3 --version
+    ```
 
-Most Linux/macOS systems come with Python preinstalled. To check:
-
-```bash
-python3 --version
-```
-
-If not found, install Python 3.7+ using your package manager:
+-   If not found, install Python 3.7+ using your package manager:
 
 - On **Debian/Ubuntu**:
   ```bash
@@ -180,25 +170,23 @@ If not found, install Python 3.7+ using your package manager:
   brew install python
   ```
 
-### 2️⃣ Make the Launcher Executable
+### 2️. Make the Launcher Executable
 
-Navigate to your project directory and run:
+- Navigate to your project directory and run:
+    ```bash
+    chmod +x run_qa_tool.sh
+    ```
 
-```bash
-chmod +x run_qa_tool.sh
-```
+### 3️. Run the QA Tool
+- Run the QA Tool:
+    ```bash
+    ./run_qa_tool.sh
+    ```
 
-### 3️⃣ Run the QA Tool
-
-```bash
-./run_qa_tool.sh
-```
-
-This script will:
-
-- Create and activate a virtual environment (if not already created)
-- Install dependencies from `requirements.txt` (or install `streamlit` if missing)
-- Launch the Streamlit app in your default browser
+- This script will:
+    - Create and activate a virtual environment (if not already created)
+    - Install dependencies from `requirements.txt` (or install `streamlit` if missing)
+    - Launch the Streamlit app in your default browser
 
 ---
 
@@ -227,6 +215,7 @@ This script will:
 - `drb_template.py`: Template logic (if applicable)
 - `requirements.txt`: Dependencies list
 - `run_qa_tool.bat`: Easy launcher for Windows
+- `run_qa_tool.sh`: Easy launcher for Macos/Linux
 
 ---
 
@@ -256,31 +245,24 @@ Just re-run:
 
 ---
 
-## 📞 Need Help?
 
-If you face any issues or bugs, feel free to:
 
-- Open an issue on the repository
-- Reach out to the project maintainer
 
 ---
-
-Happy Quality Analyzing! 🔍
-
-
-
+---
+---
 # 🚀 Example Usage of QA Data Tool 
 
 ## Step-by-Step Guide
 
 ### 1. Launch the Application
-If you haven't started the application yet, run the following command in your terminal:
+- If you haven't started the application yet, run the following command in your terminal:
 
-```bash
-streamlit run qa_tool_streamlit.py
-```
+    ```bash
+    streamlit run qa_tool_streamlit.py
+    ```
 
-This command will start the Streamlit server and open the application in your default web browser.
+    This command will start the Streamlit server and open the application in your default web browser.
 
 ### 2. Upload a CSV File
 - Navigate to the sidebar of the application.
@@ -333,3 +315,17 @@ This command will start the Streamlit server and open the application in your de
 
 ## Conclusion
 The QA Data Tool provides a flexible and powerful way to handle data analysis with custom SQL capabilities. Use this guide to help you navigate the tool effectively. Experiment with different filters and operations to see how they affect your dataset, and enjoy streamlined data validation and quality assurance processes!
+
+---
+---
+---
+## 📞 Need Help?
+
+If you face any issues or bugs, feel free to:
+
+- Open an issue on the repository
+- Reach out to the project maintainer
+
+---
+
+Happy Quality Analyzing! 🔍
