@@ -499,7 +499,13 @@ if st.session_state.selected_columns:
     #         st.session_state.building_text = st.session_state.building_box_area
     #         # st.sidebar.success("Building Box submitted.")
     #         st.rerun() 
+    # with col6:
+    #     if st.button("Submit Building Box (after manual change)"):
+    #         st.session_state.building_text = st.session_state.building_box_area
+    #         # st.sidebar.success("Building Box submitted.")
+    #         st.rerun() 
             
+    with col5:       
     with col5:       
         if st.button("🆑 Clear Building Box"): 
             st.session_state.building_text = ""
@@ -512,6 +518,8 @@ if st.session_state.selected_columns:
     st.text_area("Brand Check", value=st.session_state.brand_check, height=200)   
 
     if st.button("▶️ Run Operations"):
+        st.session_state.building_text = st.session_state.building_box_area
+        # st.rerun() 
         st.session_state.building_text = st.session_state.building_box_area
         # st.rerun() 
         if st.session_state.file_data is None:
