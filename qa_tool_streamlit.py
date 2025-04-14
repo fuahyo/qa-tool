@@ -245,7 +245,7 @@ if 'template_sql_brand_check' not in st.session_state:
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
 AUTO_LOAD_ENABLED = False  # Enable to automatically load a csv file in the directory -> For faster debugging
-csv_path = "20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
+csv_path = "dump/20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
 
 ##########################
 # Set the page configuration
@@ -494,13 +494,13 @@ if st.session_state.selected_columns:
 
     col5, col6 = st.columns((3, 2))
 
-    with col5:
-        if st.button("Submit Building Box (after manual change)"):
-            st.session_state.building_text = st.session_state.building_box_area
-            # st.sidebar.success("Building Box submitted.")
-            st.rerun() 
+    # with col6:
+    #     if st.button("Submit Building Box (after manual change)"):
+    #         st.session_state.building_text = st.session_state.building_box_area
+    #         # st.sidebar.success("Building Box submitted.")
+    #         st.rerun() 
             
-    with col6:       
+    with col5:       
         if st.button("🆑 Clear Building Box"): 
             st.session_state.building_text = ""
             st.sidebar.success("Building Box cleared.")
@@ -512,6 +512,8 @@ if st.session_state.selected_columns:
     st.text_area("Brand Check", value=st.session_state.brand_check, height=200)   
 
     if st.button("▶️ Run Operations"):
+        st.session_state.building_text = st.session_state.building_box_area
+        # st.rerun() 
         if st.session_state.file_data is None:
             st.error("No CSV data available.")
         elif st.session_state.building_text.strip() == "":
