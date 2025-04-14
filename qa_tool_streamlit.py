@@ -245,7 +245,7 @@ if 'template_sql_brand_check' not in st.session_state:
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
 AUTO_LOAD_ENABLED = False  # Enable to automatically load a csv file in the directory -> For faster debugging
-csv_path = "20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
+csv_path = "dump/20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
 
 ##########################
 # Set the page configuration
@@ -453,6 +453,7 @@ if st.session_state.selected_columns:
         selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
 
     if st.button("Insert Operation"):
+        st.session_state.building_text = st.session_state.building_box_area
         if not selected_op:
             st.error("Please select an operation.")
         else:
@@ -492,48 +493,60 @@ if st.session_state.selected_columns:
 
     st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
 
-    col5, col6 = st.columns((3, 2))
+    col5, col6 = st.columns((1, 2))
 
-    with col5:
-        if st.button("Submit Building Box (after manual change)"):
-            st.session_state.building_text = st.session_state.building_box_area
-            # st.sidebar.success("Building Box submitted.")
-            st.rerun() 
+    # with col6:
+    #     if st.button("Submit Building Box (after manual change)"):
+    #         st.session_state.building_text = st.session_state.building_box_area
+    #         # st.sidebar.success("Building Box submitted.")
+    #         st.rerun() 
+    # with col6:
+    #     if st.button("Submit Building Box (after manual change)"):
+    #         st.session_state.building_text = st.session_state.building_box_area
+    #         # st.sidebar.success("Building Box submitted.")
+    #         st.rerun() 
             
-    with col6:       
-        if st.button("🆑 Clear Building Box"): 
-            st.session_state.building_text = ""
-            st.sidebar.success("Building Box cleared.")
-            st.rerun()
+    with col5:       
+        # if st.button("🆑 Clear Building Box"): 
+        #     st.session_state.building_text = ""
+        #     st.sidebar.success("Building Box cleared.")
+        #     st.rerun()
                    
+        if st.button("▶️ Run Operations"):
+            st.session_state.building_text = st.session_state.building_box_area
+            # st.rerun() 
+            st.session_state.building_text = st.session_state.building_box_area
+            # st.rerun() 
+            with col6: 
+                if st.session_state.file_data is None:
+                    st.error("No CSV data available.")
+                elif st.session_state.building_text.strip() == "":
+                    st.error("Building Box is empty.")
+                else:
+                    try:
+                        sql_brand_check = st.session_state.template_sql_brand_check.copy()
+                        sql_all = st.session_state.custom_sql_global.copy()
+                        sql_all.update(st.session_state.template_sql_global)
+                        sql_all.update(st.session_state.custom_sql_view)
+                        # print(sql_all)
+                        # print(sql_brand_check)
+                        placeholder = st.empty()
+                        placeholder.info("Executing operation...")
+                        summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
+                        brandCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_brand_check)
+                        placeholder.empty()
+                        st.success("Done!")
+                        st.session_state.summary_output = summary
+                        st.session_state.brand_check = brandCheck
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error running operations: {e}")
 
 
     st.text_area("Summary Output", value=st.session_state.summary_output, height=400)   
     st.text_area("Brand Check", value=st.session_state.brand_check, height=200)   
 
-    if st.button("▶️ Run Operations"):
-        if st.session_state.file_data is None:
-            st.error("No CSV data available.")
-        elif st.session_state.building_text.strip() == "":
-            st.error("Building Box is empty.")
-        else:
-            try:
-                sql_brand_check = st.session_state.template_sql_brand_check.copy()
-                sql_all = st.session_state.custom_sql_global.copy()
-                sql_all.update(st.session_state.template_sql_global)
-                sql_all.update(st.session_state.custom_sql_view)
-                # print(sql_all)
-                # print(sql_brand_check)
-                st.info("Executing operation...")
-                summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
-                brandCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_brand_check)
-                st.success("Done!")
-                st.session_state.summary_output = summary
-                st.session_state.brand_check = brandCheck
-                st.rerun()
-            except Exception as e:
-                st.error(f"Error running operations: {e}")
-
+    
     # if st.button("Copy Summary Output"):   
     #     summary_output = st.session_state.get("summary_output", "No summary available.")
 
