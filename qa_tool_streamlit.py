@@ -453,6 +453,7 @@ if st.session_state.selected_columns:
         selected_col = st.selectbox("Select Column", options=st.session_state.selected_columns)
 
     if st.button("Insert Operation"):
+        st.session_state.building_text = st.session_state.building_box_area
         if not selected_op:
             st.error("Please select an operation.")
         else:
@@ -505,7 +506,6 @@ if st.session_state.selected_columns:
     #         # st.sidebar.success("Building Box submitted.")
     #         st.rerun() 
             
-    with col5:       
     with col5:       
         if st.button("🆑 Clear Building Box"): 
             st.session_state.building_text = ""
