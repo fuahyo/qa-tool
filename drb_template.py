@@ -229,46 +229,79 @@ class QATemplate:
                 FROM data LIMIT 1;
             """,
             "category_count": """
-                SELECT 'There are ' || COUNT(DISTINCT category) || ' categories in the output. Compared to the last refresh __. Validated []' AS category_count 
-                FROM data LIMIT 1;
-            """,
+                SELECT 
+                    GROUP_CONCAT(category_count, '\n') AS category_count 
+                FROM (
+                    SELECT 
+                        'Store_id ' || store_id || ' (' || store_name || '): There are ' || COUNT(DISTINCT category) || ' categories in the output. Compared to the last refresh __. Validated []' AS category_count 
+                    FROM 
+                        data 
+                    GROUP BY 
+                        store_name
+                );
+            """,  
             "category_id": """
-                SELECT CASE 
-                    WHEN EXISTS (
-                        SELECT 1 FROM data GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
-                    ) 
-                    THEN (
-                        SELECT 
-                            CASE 
-                                WHEN COUNT(*) > 10 THEN 
-                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ') || ', ...'
-                                    FROM (
-                                        SELECT competitor_product_id FROM data 
-                                        WHERE category IN (
-                                            SELECT category FROM data 
-                                            GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
-                                        ) LIMIT 10
-                                    ))
-                                ELSE 
-                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ')
-                                    FROM (
-                                        SELECT competitor_product_id FROM data 
-                                        WHERE category IN (
-                                            SELECT category FROM data 
-                                            GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
-                                        )
-                                    ))
-                            END
-                        FROM data 
-                        WHERE category IN (
-                            SELECT category FROM data 
-                            GROUP BY category HAVING COUNT(DISTINCT category_id) > 1
-                        )
-                    )
-                    ELSE 'The category_id aligned with the category' 
-                END AS alignment_status 
-                FROM data LIMIT 1;
-            """,
+                SELECT 
+                    CASE 
+                        WHEN EXISTS (
+                            SELECT 1 
+                            FROM data 
+                            GROUP BY  store_name,category 
+                            HAVING COUNT(DISTINCT category_id) > 1
+                        ) 
+                        THEN 
+                            (SELECT 
+                                CASE 
+                                    WHEN COUNT(*) > 10 THEN  
+                                        (SELECT 
+                                            GROUP_CONCAT(category_duplicate_message, '\n') || ', ...' AS category_duplicate_message
+                                        FROM (
+                                            SELECT 
+                                                'Category ' || category || ' on category ID ' || MIN(category_id) || ' store ' || MIN(store_name) || 
+                                                ' has the same value on category ID ' || MAX(category_id) || ' store ' || MAX(store_name) AS category_duplicate_message
+                                            FROM 
+                                                data 
+                                            GROUP BY 
+                                                store_name,category 
+                                            HAVING 
+                                                COUNT(DISTINCT category_id) > 1
+                                            LIMIT 10
+                                        ))
+                                    ELSE 
+                                        (SELECT 
+                                            GROUP_CONCAT(category_duplicate_message, '\n') AS category_duplicate_message 
+                                        FROM (
+                                            SELECT 
+                                                'Category ' || category || ' on category ID ' || MIN(category_id) || ' store ' || MIN(store_name) || 
+                                                ' has the same value on category ID ' || MAX(category_id) || ' store ' || MAX(store_name) AS category_duplicate_message
+                                            FROM 
+                                                data 
+                                            GROUP BY 
+                                                store_name,category 
+                                            HAVING 
+                                                COUNT(DISTINCT category_id) > 1 
+                                        ))
+                                END
+                            )
+                        ELSE 
+                            'The category_id aligned with the category' 
+                    END AS alignment_status 
+                FROM 
+                    (SELECT DISTINCT category FROM data) AS subquery
+                LIMIT 1;
+            """, 
+            "sub_category_count": """
+                SELECT 
+                    GROUP_CONCAT(sub_category_count, '\n') AS sub_category_count 
+                FROM (
+                    SELECT 
+                        'Store_id ' || store_id || ' (' || store_name || '): There are ' || COUNT(DISTINCT sub_category) || ' sub-categories in the output. Compared to the last refresh __. Validated []' AS sub_category_count 
+                    FROM 
+                        data 
+                    GROUP BY 
+                        store_id
+                );
+            """,  
             "price_check": """
                 SELECT CASE 
                     WHEN EXISTS (
@@ -301,22 +334,32 @@ class QATemplate:
                 SELECT CASE 
                     WHEN EXISTS (
                         SELECT 1 FROM data 
-                        WHERE ABS(discount_percentage - ((base_price_lc - customer_price_lc) / base_price_lc) * 100) >= 0.0000001 
+                        WHERE ABS(discount_percentage - ROUND((CAST(base_price_lc AS FLOAT) - CAST(customer_price_lc AS FLOAT)) / CAST(base_price_lc AS FLOAT) * 100, 7)) >= 0.0000001 
                         OR LENGTH(SUBSTR(discount_percentage, INSTR(discount_percentage, '.') + 1)) > 7
                     )
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE ABS(discount_percentage - ((base_price_lc - customer_price_lc) / base_price_lc) * 100) >= 0.0000001 
-                          OR LENGTH(SUBSTR(discount_percentage, INSTR(discount_percentage, '.') + 1)) > 7 LIMIT 10)
+                    THEN (SELECT 'These following competitor_product_id: ' || GROUP_CONCAT(competitor_product_id) FROM data 
+                          WHERE ABS(discount_percentage - ROUND((CAST(base_price_lc AS FLOAT) - CAST(customer_price_lc AS FLOAT)) / CAST(base_price_lc AS FLOAT) * 100, 7)) >= 0.0000001 
+                          OR LENGTH(SUBSTR(discount_percentage, INSTR(discount_percentage, '.') + 1)) > 7 LIMIT 10) || 'have not match result between discount_percentage with calculation base_price_lc and customer_price_lc'
                     ELSE 'The discount percentage formula aligned with the spec correctly.' 
                 END AS discount_percentage_check 
                 FROM data LIMIT 1;
             """, 
             "private_label": """
-                SELECT COUNT(CASE WHEN is_private_label = 'TRUE' THEN 1 END) || ' products are being listed as TRUE. \n' || 
-                       COUNT(CASE WHEN is_private_label = 'FALSE' THEN 1 END) || ' products are being listed as FALSE. \n' ||
-                       COUNT(CASE WHEN is_private_label IS NULL OR (LOWER(is_private_label) NOT IN ('true', 'false') AND is_private_label NOT IN (0,1)) THEN 1 END) || ' products are invalid.' 
-                    AS private_label_counts 
-                FROM data LIMIT 1;
+                SELECT 
+                    COUNT(CASE 
+                        WHEN is_private_label IN ('TRUE', 'True', 'TRUE', 1) THEN 1 
+                    END) || ' products are being listed as TRUE. \n' || 
+                    COUNT(CASE 
+                        WHEN is_private_label IN ('FALSE', 'False', 'FALSE', 0) THEN 1 
+                    END) || ' products are being listed as FALSE. \n' ||
+                    COUNT(CASE 
+                        WHEN is_private_label IS NULL OR 
+                            (LOWER(is_private_label) NOT IN ('true', 'false') AND is_private_label NOT IN (0, 1)) 
+                        THEN 1 
+                    END) || ' products are null or not in true/false.' AS private_label_counts 
+                FROM 
+                    data 
+                LIMIT 1;
             """,
             "available_check": """
                 SELECT CASE 
@@ -350,37 +393,29 @@ class QATemplate:
                         )
                         SELECT CASE 
                             WHEN (SELECT COUNT(*) FROM missing_web_img) > 10
-                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM missing_web_img LIMIT 10)) || ', ...'
-                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM missing_web_img)
+                            THEN (SELECT 'These following competitor_product_id: ' || GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM missing_web_img LIMIT 10)) || ', ... have NULL img_url value'
+                            ELSE (SELECT 'These following competitor_product_id: ' || GROUP_CONCAT(competitor_product_id, ', ') FROM missing_web_img) || '. have NULL img_url'
                         END
                     )
                     WHEN EXISTS (
-                        SELECT 1 FROM data WHERE crawled_source = 'APP' AND (img_url IS NOT NULL AND img_url != '')
+                        SELECT 1 FROM data WHERE crawled_source = 'APP' AND (img_url IS NULL OR img_url = '')
                     ) 
                     THEN (
                         WITH unexpected_app_img AS (
                             SELECT competitor_product_id FROM data 
-                            WHERE crawled_source = 'APP' AND (img_url IS NOT NULL AND img_url != '')
+                            WHERE crawled_source = 'APP' AND (img_url IS NULL OR img_url = '')
                             LIMIT 11
                         )
                         SELECT CASE 
                             WHEN (SELECT COUNT(*) FROM unexpected_app_img) > 10
-                            THEN (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM unexpected_app_img LIMIT 10)) || ', ...'
-                            ELSE (SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM unexpected_app_img)
+                            THEN (SELECT 'These following competitor_product_id: ' || GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM unexpected_app_img LIMIT 10)) || ', ... have NULL img_url value'
+                            ELSE (SELECT 'These following competitor_product_id: ' || GROUP_CONCAT(competitor_product_id, ', ') FROM unexpected_app_img) || '. have NULL img_url'
                         END
                     )
                     ELSE 'Image URL link is accessible.' 
                 END AS img_url_check 
                 FROM data LIMIT 1;
-            """,
-            "sub_category_validation": """
-                SELECT 'There are ' || COUNT(DISTINCT sub_category) || ' sub-categories in the output. Compared to the last refresh __. Validated []' AS sub_category_validation 
-                FROM data LIMIT 1;
-            """,
-            "sub_category_count": """
-                SELECT 'The count of sub-category in this output is ' || COUNT(DISTINCT sub_category) || ' sub-categories. Compared to the last refresh __. Validated []' AS sub_category_count 
-                FROM data LIMIT 1;
-            """
+            """, 
         }
         self.brandQueries = {
             "smalles_count_brand": """

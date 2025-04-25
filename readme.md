@@ -197,61 +197,16 @@ This ensures Python can be used from the command line.
 
 ---
 
+```
 
-## 🚀 Example Workflow
-
-1. Launch the tool
-2. Upload a `.csv` file
-3. Select desired columns
-4. Apply any filters
-5. Use the operation builder
-6. Click “Run Operations” to see processed data
-
----
-
-## 🧠 Project Structure
-
-- `qa_tool_streamlit.py`: Main app logic and interface
-- `drb_template.py`: Template logic (if applicable)
-- `requirements.txt`: Dependencies list
-- `run_qa_tool.bat`: Easy launcher for Windows
-- `run_qa_tool.sh`: Easy launcher for Macos/Linux
-
----
-
-## 🛠 Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| `python` not recognized | Python not installed or not added to PATH |
-| `streamlit` not found | Run `pip install streamlit` |
-| Browser doesn’t open | Visit [http://localhost:8501](http://localhost:8501) manually |
-| Permission error | Right-click `.bat` and select **"Run as Administrator"** |
-
----
-
-## 🔁 Repeat Usage
-
-Just re-run:
-
-- On macOS/Linux:  
-  ```bash
-  source qa_data_tool_env/bin/activate
-  streamlit run qa_tool_streamlit.py
-  ```
-
-- On Windows:  
-  Double-click `run_qa_tool.bat`
-
----
-
-
+```
 
 
 ---
----
----
+
 # 🚀 Example Usage of QA Data Tool 
+
+
 
 ## Step-by-Step Guide
 
@@ -316,9 +271,59 @@ Just re-run:
 ## Conclusion
 The QA Data Tool provides a flexible and powerful way to handle data analysis with custom SQL capabilities. Use this guide to help you navigate the tool effectively. Experiment with different filters and operations to see how they affect your dataset, and enjoy streamlined data validation and quality assurance processes!
 
+
 ---
+
 ---
+
+
+## 🚀 Example Workflow
+
+1. Launch the tool
+2. Upload a `.csv` file
+3. Select desired columns
+4. Apply any filters
+5. Use the operation builder
+6. Click “Run Operations” to see processed data
+
 ---
+
+## 🧠 Project Structure
+
+- `qa_tool_streamlit.py`: Main app logic and interface
+- `drb_template.py`: Template logic (if applicable)
+- `requirements.txt`: Dependencies list
+- `run_qa_tool.bat`: Easy launcher for Windows
+- `run_qa_tool.sh`: Easy launcher for Macos/Linux
+
+---
+
+## 🛠 Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| `python` not recognized | Python not installed or not added to PATH |
+| `streamlit` not found | Run `pip install streamlit` |
+| Browser doesn’t open | Visit [http://localhost:8501](http://localhost:8501) manually |
+| Permission error | Right-click `.bat` and select **"Run as Administrator"** |
+
+---
+
+## 🔁 Repeat Usage
+
+Just re-run:
+
+- On macOS/Linux:  
+  ```bash
+  source qa_data_tool_env/bin/activate
+  streamlit run qa_tool_streamlit.py
+  ```
+
+- On Windows:  
+  Double-click `run_qa_tool.bat`
+
+---
+
 ## 📞 Need Help?
 
 If you face any issues or bugs, feel free to:
