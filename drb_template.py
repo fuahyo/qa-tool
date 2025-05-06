@@ -233,7 +233,9 @@ class QATemplate:
                     GROUP_CONCAT(category_count, '\n') AS category_count 
                 FROM (
                     SELECT 
-                        'Store_name ' || store_name || ' : There are ' || COUNT(DISTINCT category) || ' categories in the output. Compared to the last refresh __. Validated []' AS category_count 
+                        'Store_name ' || COALESCE(store_name, 'Unknown') ||  
+                        ' : There are ' || COUNT(DISTINCT category) || 
+                        ' categories in the output. Compared to the last refresh __. Validated []' AS category_count 
                     FROM 
                         data 
                     GROUP BY 
@@ -290,17 +292,20 @@ class QATemplate:
                     (SELECT DISTINCT category FROM data) AS subquery
                 LIMIT 1;
             """, 
-            "sub_category_count": """
-                 SELECT 
+            "sub_category_count": """ 
+                SELECT 
                     GROUP_CONCAT(sub_category_count, '\n') AS sub_category_count 
                 FROM (
                     SELECT 
-                        'Store_name ' || store_name || ' : There are ' || COUNT(DISTINCT sub_category) || ' sub-categories in the output. Compared to the last refresh ' || CURRENT_TIMESTAMP || '. Validated []' AS sub_category_count 
+                        'Store_name ' || COALESCE(store_name, 'Unknown') || 
+                        ' : There are ' || COUNT(DISTINCT sub_category) || 
+                        ' sub-categories in the output. Compared to the last refresh ' || 
+                        CURRENT_TIMESTAMP || '. Validated []' AS sub_category_count 
                     FROM 
                         data 
                     GROUP BY 
                         store_name
-                ) AS subquery;
+                ) AS subquery; 
             """,   
             "price_check": """
                 SELECT CASE 
