@@ -2,7 +2,7 @@ import sqlite3
 
 class QATemplate:
     def __init__(self):
-        self.queries = {
+        self.mainDrbQueries = {
             "total_count": """
                 SELECT 'The total count in this new refresh CSV output is ' || 
                 COUNT(competitor_name) || ' products. Compared to the last refresh __. Validated []' AS total_count FROM data;
@@ -422,7 +422,7 @@ class QATemplate:
                 FROM data LIMIT 1;
             """, 
         }
-        self.brandQueries = {
+        self.drbBrandQueries = {
             "smalles_count_brand": """
                 SELECT 'The smalles count brand value is: "' || brand || '" with total count is: ' || COUNT(brand) AS brand_count
                 FROM data
