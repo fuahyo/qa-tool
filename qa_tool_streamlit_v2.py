@@ -367,6 +367,12 @@ if 'hero_role' not in st.session_state:
     st.session_state.hero_role = None
 if 'vendor_id' not in st.session_state:
     st.session_state.vendor_id = None
+if 'dialog_open' not in st.session_state:
+    st.session_state.dialog_open = True  # Show dialog initially
+if 'uploaded_DRB_file' not in st.session_state:
+    st.session_state.uploaded_DRB_file = None  
+if 'uploaded_HERO_file' not in st.session_state:
+    st.session_state.uploaded_HERO_file = None  
     
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
@@ -468,13 +474,6 @@ if selected != st.session_state.previous_project:
 # Set current selected project
 st.session_state.selected_project = selected
 
-
-if 'dialog_open' not in st.session_state:
-    st.session_state.dialog_open = True  # Show dialog initially
-if 'uploaded_DRB_file' not in st.session_state:
-    st.session_state.uploaded_DRB_file = None  
-if 'uploaded_HERO_file' not in st.session_state:
-    st.session_state.uploaded_HERO_file = None  
 
 custom_sql_all = st.session_state.custom_sql_global.copy()
 custom_sql_all.update(st.session_state.custom_sql_view)
