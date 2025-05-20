@@ -402,7 +402,9 @@ if st.session_state.selected_columns:
 
 
     load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "mainDrbQueries")
-    load_template_sql_global("drb_template.py", "DRB", "template_sql_additional", "drbBrandQueries") 
+    load_template_sql_global("drb_template.py", "DRB", "template_sql_brand_check", "drbBrandQueries") 
+    # load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "queries")
+    # load_template_sql_global("drb_template.py", "DRB", "template_sql_brand_check", "brandQueries")
 
     # print(st.session_state.template_sql_global)
     # print(st.session_state.template_sql_brand_check)
