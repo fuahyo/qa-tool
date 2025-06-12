@@ -307,20 +307,6 @@ class QATemplate:
                         store_name
                 ) AS subquery; 
             """,   
-            "price_check": """
-                SELECT CASE 
-                    WHEN EXISTS (
-                        SELECT 1 FROM data 
-                            WHERE (customer_price_lc LIKE '%,%' OR base_price_lc LIKE '%,%') 
-                            AND customer_price_lc > base_price_lc
-                    ) 
-                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                          WHERE (customer_price_lc LIKE '%,%' OR base_price_lc LIKE '%,%') 
-                          AND customer_price_lc > base_price_lc LIMIT 10)
-                    ELSE 'No issue found in customer_price_lc and base_price_lc' 
-                END AS price_check_status 
-                FROM data LIMIT 1;
-            """,
             "discount_check": """
                 SELECT CASE 
                     WHEN EXISTS (
@@ -349,6 +335,184 @@ class QATemplate:
                 END AS discount_percentage_check 
                 FROM data LIMIT 1;
             """, 
+            "size_std_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN size_std IS NOT NULL AND size_std != '' THEN 1 END) > 0 AND COUNT(CASE WHEN size_std IS NULL OR size_std = '' THEN 1 END) = 0 
+                        THEN 'All products appear with size std.' 
+                        WHEN COUNT(CASE WHEN size_std IS NOT NULL AND size_std != '' THEN 1 END) = 0 AND COUNT(CASE WHEN size_std IS NULL OR size_std = '' THEN 1 END) > 0 
+                        THEN 'All products have size_std as null or empty.' 
+                        ELSE 
+                            COUNT(CASE WHEN size_std IS NOT NULL AND size_std != '' THEN 1 END) || ' products appear with size std. ' || 
+                            COUNT(CASE WHEN size_std IS NULL OR size_std = '' THEN 1 END) || ' products are null or empty.' 
+                    END AS size_std_status
+                FROM data;
+            """,
+            "size_unit_std_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN size_unit_std IS NOT NULL AND size_unit_std != '' THEN 1 END) > 0 AND COUNT(CASE WHEN size_unit_std IS NULL OR size_unit_std = '' THEN 1 END) = 0 
+                        THEN 'All products appear with size unit std.' 
+                        WHEN COUNT(CASE WHEN size_unit_std IS NOT NULL AND size_unit_std != '' THEN 1 END) = 0 AND COUNT(CASE WHEN size_unit_std IS NULL OR size_unit_std = '' THEN 1 END) > 0 
+                        THEN 'All products have size_unit_std as null or empty.' 
+                        ELSE 
+                            COUNT(CASE WHEN size_unit_std IS NOT NULL AND size_unit_std != '' THEN 1 END) || ' products appear with size unit std. ' || 
+                            COUNT(CASE WHEN size_unit_std IS NULL OR size_unit_std = '' THEN 1 END) || ' products are null or empty.'  
+                    END AS size_unit_std_status
+                FROM data;
+            """,
+            "store_id_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN store_id IS NULL OR store_id = '' THEN 1 END) = 0 
+                        THEN 'All products have a store_id.' 
+                        ELSE 
+                            COUNT(CASE WHEN store_id IS NULL OR store_id = '' THEN 1 END) || ' products have no store_id. IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM data WHERE store_id IS NULL OR store_id = '' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN store_id IS NULL OR store_id = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                    END AS store_id_status
+                FROM data;
+            """,
+            "promo_attributes_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN (is_promoted = 1 OR type_of_promotion IS NOT NULL AND type_of_promotion != '') AND (promo_attributes IS NULL OR promo_attributes = '') THEN 1 END) > 0 
+                        THEN 'Found products with promotion flags but missing promo_attributes. IDs: ' || (
+                            SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (
+                                SELECT competitor_product_id FROM data WHERE (is_promoted = 1 OR type_of_promotion IS NOT NULL AND type_of_promotion != '') AND (promo_attributes IS NULL OR promo_attributes = '') LIMIT 10
+                            )
+                        ) || (CASE WHEN COUNT(CASE WHEN (is_promoted = 1 OR type_of_promotion IS NOT NULL AND type_of_promotion != '') AND (promo_attributes IS NULL OR promo_attributes = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        WHEN COUNT(CASE WHEN (is_promoted = 0 OR type_of_promotion IS NULL OR type_of_promotion = '') AND (promo_attributes IS NOT NULL AND promo_attributes != '') THEN 1 END) > 0 
+                        THEN 'Found products without promotion flags but with promo_attributes. IDs: ' || (
+                            SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (
+                                SELECT competitor_product_id FROM data WHERE (is_promoted = 0 OR type_of_promotion IS NULL OR type_of_promotion = '') AND (promo_attributes IS NOT NULL AND promo_attributes != '') LIMIT 10
+                            )
+                        ) || (CASE WHEN COUNT(CASE WHEN (is_promoted = 0 OR type_of_promotion IS NULL OR type_of_promotion = '') AND (promo_attributes IS NOT NULL AND promo_attributes != '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'Promotion attributes are consistent with promotion flags.'
+                    END AS promo_attributes_status
+                FROM data;
+            """,
+            "item_attributes_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN item_attributes IS NOT NULL AND item_attributes != '' THEN 1 END) = 0 
+                        THEN 'No products appear with attributes.' 
+                        ELSE 
+                            COUNT(CASE WHEN item_attributes IS NOT NULL AND item_attributes != '' THEN 1 END) || ' products appear with attributes. ' || 
+                            COUNT(CASE WHEN item_attributes IS NULL OR item_attributes = '' THEN 1 END) || ' products have no attributes.'
+                    END AS item_attributes_status
+                FROM data;
+            """,
+            "nutrition_facts_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN nutrition_facts IS NOT NULL AND nutrition_facts != '' THEN 1 END) = 0 
+                        THEN 'No products appear with nutrition information.' 
+                        ELSE 
+                            COUNT(CASE WHEN nutrition_facts IS NOT NULL AND nutrition_facts != '' THEN 1 END) || ' products appear with nutrition information in the output.' || 
+                            CASE WHEN COUNT(CASE WHEN nutrition_facts IS NULL OR nutrition_facts = '' THEN 1 END) > 0 THEN ' Missing IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                                FROM (SELECT competitor_product_id FROM data WHERE nutrition_facts IS NULL OR nutrition_facts = '' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN nutrition_facts IS NULL OR nutrition_facts = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END) ELSE '' END
+                    END AS nutrition_facts_status
+                FROM data;
+            """,
+            "ingredients_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN ingredients IS NOT NULL AND ingredients != '' THEN 1 END) = 0 
+                        THEN 'No products appear with ingredients.' 
+                        ELSE 
+                            COUNT(CASE WHEN ingredients IS NOT NULL AND ingredients != '' THEN 1 END) || ' products appear with ingredients in the output.' || 
+                            CASE WHEN COUNT(CASE WHEN ingredients IS NULL OR ingredients = '' THEN 1 END) > 0 THEN ' Missing IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                                FROM (SELECT competitor_product_id FROM data WHERE ingredients IS NULL OR ingredients = '' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN ingredients IS NULL OR ingredients = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END) ELSE '' END
+                    END AS ingredients_status
+                FROM data;
+            """,
+            "dimensions_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN dimensions IS NOT NULL AND dimensions != '' THEN 1 END) = 0 
+                        THEN 'No products appear with dimensions.' 
+                        ELSE 
+                            COUNT(CASE WHEN dimensions IS NOT NULL AND dimensions != '' THEN 1 END) || ' products appear with dimensions in the output.' || 
+                            CASE WHEN COUNT(CASE WHEN dimensions IS NULL OR dimensions = '' THEN 1 END) > 0 THEN ' Missing IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                                FROM (SELECT competitor_product_id FROM data WHERE dimensions IS NULL OR dimensions = '' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN dimensions IS NULL OR dimensions = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END) ELSE '' END
+                    END AS dimensions_status
+                FROM data;
+            """,
+            "additional_image_url_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) > 0 
+                        THEN 'Missing additional image URLs for web crawled products. IDs: ' || (
+                            SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                            FROM (SELECT competitor_product_id FROM data WHERE crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') LIMIT 10)
+                        ) || (CASE WHEN COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 
+                            'Image URL link is accessible. ' || 
+                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) || ' products appear with img_url_2, ' ||
+                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NOT NULL AND img_url_3 != '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) || ' with img_url_2 & img_url_3, and ' ||
+                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NOT NULL AND img_url_3 != '') AND (img_url_4 IS NOT NULL AND img_url_4 != '') THEN 1 END) || ' with all three additional image URLs.'
+                    END AS additional_image_url_status
+                FROM data;
+            """,
+            "size_cross_validation": """
+                WITH LimitedIDs AS (
+                    SELECT competitor_product_id
+                    FROM data
+                    WHERE (size_std IS NOT NULL AND size_std != '' AND (size_unit_std IS NULL OR size_unit_std = ''))
+                       OR (size_std IS NULL OR size_std = '' AND (size_unit_std IS NOT NULL AND size_unit_std != ''))
+                    LIMIT 10
+                ),
+                TotalCount AS (
+                    SELECT COUNT(*) AS total_issues
+                    FROM data
+                    WHERE (size_std IS NOT NULL AND size_std != '' AND (size_unit_std IS NULL OR size_unit_std = ''))
+                       OR (size_std IS NULL OR size_std = '' AND (size_unit_std IS NOT NULL AND size_unit_std != ''))
+                )
+                SELECT 
+                    CASE 
+                        WHEN T.total_issues > 0
+                        THEN T.total_issues || ' products found where size_std and size_unit_std are not consistently paired. Review IDs: ' ||
+                            (SELECT GROUP_CONCAT(L.competitor_product_id, ', ') FROM LimitedIDs AS L)
+                            || CASE WHEN T.total_issues > 10 THEN ', ...' ELSE '' END
+                        ELSE 'The size_std and size_unit_std are correctly set.'
+                    END AS size_cross_validation_status
+                FROM TotalCount AS T;
+            """,
+            "product_name_null_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN name IS NULL OR name = '' THEN 1 END) = 0 
+                        THEN 'No null values found in product_name.' 
+                        ELSE 
+                            'There are ' || COUNT(CASE WHEN name IS NULL OR name = '' THEN 1 END) || ' null values in product_name. Review IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                                FROM (SELECT competitor_product_id FROM data WHERE name IS NULL OR name = '' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN name IS NULL OR name = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                    END AS product_name_null_status
+                FROM data;
+            """,
+            "customer_price_greater_than_base_price_check": """
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN CAST(customer_price_lc AS REAL) > CAST(base_price_lc AS REAL) THEN 1 END) > 0 
+                        THEN 
+                            COUNT(CASE WHEN CAST(customer_price_lc AS REAL) > CAST(base_price_lc AS REAL) THEN 1 END) || 
+                            ' products found where customer_price_lc > base_price_lc — please review pricing logic. IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') 
+                                FROM (SELECT competitor_product_id FROM data WHERE CAST(customer_price_lc AS REAL) > CAST(base_price_lc AS REAL) LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN CAST(customer_price_lc AS REAL) > CAST(base_price_lc AS REAL) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 
+                            'No issues found with customer_price_lc not being greater than base_price_lc.' 
+                    END AS price_comparison_status
+                FROM data;
+            """,
             "private_label": """
                 SELECT 
                     COUNT(CASE 
