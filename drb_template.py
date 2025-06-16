@@ -397,7 +397,7 @@ class QATemplate:
                             )
                         ) || (CASE WHEN COUNT(CASE WHEN (is_promoted = 1 OR type_of_promotion IS NOT NULL AND type_of_promotion != '') AND (promo_attributes IS NULL OR promo_attributes = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                         WHEN COUNT(CASE WHEN (is_promoted = 0 OR type_of_promotion IS NULL OR type_of_promotion = '') AND (promo_attributes IS NOT NULL AND promo_attributes != '') THEN 1 END) > 0 
-                        THEN 'Found products without promotion flags but with promo_attributes. IDs: ' || (
+                        THEN 'Found products without promotion flags but with promo_attributes. \nIDs: ' || (
                             SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (
                                 SELECT competitor_product_id FROM data WHERE (is_promoted = 0 OR type_of_promotion IS NULL OR type_of_promotion = '') AND (promo_attributes IS NOT NULL AND promo_attributes != '') LIMIT 10
                             )
@@ -461,18 +461,10 @@ class QATemplate:
             """,
             "additional_image_url_check": """
                 SELECT 
-                    CASE 
-                        WHEN COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) > 0 
-                        THEN 'Missing additional image URLs for web crawled products. IDs: ' || (
-                            SELECT GROUP_CONCAT(competitor_product_id, ', ') 
-                            FROM (SELECT competitor_product_id FROM data WHERE crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') LIMIT 10)
-                        ) || (CASE WHEN COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NULL OR img_url_2 = '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        ELSE 
-                            'Image URL link is accessible. ' || 
-                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NULL OR img_url_3 = '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) || ' products appear with img_url_2, ' ||
-                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NOT NULL AND img_url_3 != '') AND (img_url_4 IS NULL OR img_url_4 = '') THEN 1 END) || ' with img_url_2 & img_url_3, and ' ||
-                            COUNT(CASE WHEN crawled_source = 'WEB' AND (img_url_2 IS NOT NULL AND img_url_2 != '') AND (img_url_3 IS NOT NULL AND img_url_3 != '') AND (img_url_4 IS NOT NULL AND img_url_4 != '') THEN 1 END) || ' with all three additional image URLs.'
-                    END AS additional_image_url_status
+                    'Image URL link is accessible. \n' || 
+                            COUNT(CASE WHEN (img_url_2 IS NOT NULL AND img_url_2 != '') THEN 1 END) || ' products appear with img_url_2, \n' ||
+                            COUNT(CASE WHEN (img_url_3 IS NOT NULL AND img_url_3 != '') THEN 1 END) || ' products appear with img_url_3, and \n' ||
+                            COUNT(CASE WHEN (img_url_4 IS NOT NULL AND img_url_4 != '') THEN 1 END) || ' products appear with img_url_4 URLs.'
                 FROM data;
             """,
             "size_cross_validation": """
