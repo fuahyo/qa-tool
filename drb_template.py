@@ -465,26 +465,26 @@ class QATemplate:
                 WITH LimitedIDs AS (
                     SELECT competitor_product_id
                     FROM data
-                    WHERE (size_std IS NOT NULL AND size_std != '' AND (size_unit_std IS NULL OR size_unit_std = ''))
-                       OR (size_std IS NULL OR size_std = '' AND (size_unit_std IS NOT NULL AND size_unit_std != ''))
+                    WHERE (size_std IS NOT NULL OR size_std != '') AND (size_unit_std IS NULL OR size_unit_std = '')
+                       OR (size_std IS NULL OR size_std = '') AND (size_unit_std IS NOT NULL OR size_unit_std != '')
                     LIMIT 10
                 ),
                 TotalCount AS (
                     SELECT COUNT(*) AS total_issues
                     FROM data
-                    WHERE (size_std IS NOT NULL AND size_std != '' AND (size_unit_std IS NULL OR size_unit_std = ''))
-                       OR (size_std IS NULL OR size_std = '' AND (size_unit_std IS NOT NULL AND size_unit_std != ''))
+                    WHERE  (size_std IS NOT NULL OR size_std != '') AND (size_unit_std IS NULL OR size_unit_std = '')
+                       OR (size_std IS NULL OR size_std = '') AND (size_unit_std IS NOT NULL OR size_unit_std != '')
                 )
                 SELECT 
                     CASE 
                         WHEN T.total_issues > 0
-                        THEN T.total_issues || ' products found where size_std and size_unit_std are not consistently paired. Review IDs: ' ||
+                        THEN T.total_issues || ' products found where size_std and size_unit_std are not consistently paired. Competitor Product IDs: ' ||
                             (SELECT GROUP_CONCAT(L.competitor_product_id, ', ') FROM LimitedIDs AS L)
                             || CASE WHEN T.total_issues > 10 THEN ', ...' ELSE '' END
                         ELSE 'The size_std and size_unit_std are correctly set.'
                     END AS size_cross_validation_status
                 FROM TotalCount AS T;
-            """,
+            """, 
             "product_name_null_check": """
                 SELECT 
                     CASE 
