@@ -306,7 +306,21 @@ class QATemplate:
                     GROUP BY 
                         store_name
                 ) AS subquery; 
-            """,   
+            """,    
+            "price_check": """
+                SELECT CASE 
+                    WHEN EXISTS (
+                        SELECT 1 FROM data 
+                            WHERE (customer_price_lc LIKE '%,%' OR base_price_lc LIKE '%,%') 
+                            AND customer_price_lc > base_price_lc
+                    ) 
+                    THEN (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
+                          WHERE (customer_price_lc LIKE '%,%' OR base_price_lc LIKE '%,%') 
+                          AND customer_price_lc > base_price_lc LIMIT 10)
+                    ELSE 'No issue found in customer_price_lc and base_price_lc' 
+                END AS price_check_status 
+                FROM data LIMIT 1;
+            """,
             "discount_check": """
                 SELECT CASE 
                     WHEN EXISTS (
