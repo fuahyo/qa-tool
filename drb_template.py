@@ -165,12 +165,12 @@ class QATemplate:
             "duplicate_id": """
                 SELECT CASE 
                     WHEN COUNT(competitor_product_id) > COUNT(DISTINCT competitor_product_id) 
-                    THEN (
+                    THEN 'Found duplicate URLs. IDs: ' || (
                         SELECT GROUP_CONCAT(competitor_product_id) FROM (
                             SELECT competitor_product_id FROM data 
                             GROUP BY competitor_product_id HAVING COUNT(*) > 1 LIMIT 10
                         )
-                    ) 
+                    ) || (CASE WHEN COUNT(competitor_product_id) > COUNT(DISTINCT competitor_product_id) THEN ', ...' ELSE '' END)
                     ELSE 'There is no duplication found on the competitor_product_id field. All products are listed with their unique IDs.' 
                 END AS duplicate_status 
                 FROM data LIMIT 1;
@@ -227,6 +227,18 @@ class QATemplate:
                     ELSE 'URL condition is correct' 
                 END AS url_check_status 
                 FROM data LIMIT 1;
+            """,
+            "unsafe_url_format_check": """
+                SELECT
+                    CASE
+                        WHEN COUNT(CASE WHEN url LIKE '%\\%' THEN 1 END) > 0
+                        THEN 'Found products with backslash characters in URL. IDs: ' || (
+                            SELECT GROUP_CONCAT(competitor_product_id, ', ')
+                            FROM (SELECT competitor_product_id FROM data WHERE url LIKE '%\\%' LIMIT 10)
+                        ) || (CASE WHEN COUNT(CASE WHEN url LIKE '%\\%' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'No backslash characters found in URLs.'
+                    END AS url_backslash_character_status
+                FROM data;
             """,
             "category_count": """
                 SELECT 

@@ -656,3 +656,4 @@ with st.sidebar:
 
             st.dataframe(record_df, height=table_height, use_container_width=True)
             # st.dataframe(record_df, height=2000, use_container_width=True)
+

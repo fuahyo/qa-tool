@@ -373,6 +373,8 @@ if 'uploaded_DRB_file' not in st.session_state:
     st.session_state.uploaded_DRB_file = None  
 if 'uploaded_HERO_file' not in st.session_state:
     st.session_state.uploaded_HERO_file = None  
+if 'uploaded_DEAKIN_file' not in st.session_state:
+    st.session_state.uploaded_DEAKIN_file = None  
     
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
@@ -424,7 +426,7 @@ def vote(df):
  
 # Sidebar for file upload and other options
 st.sidebar.header("Project & File Options") 
-projects = ["DRB", "Hero", "Other"]
+projects = ["DRB", "Hero", "Deakin", "Other"]
 
 # Initialize session state for selected and previous project
 if 'selected_project' not in st.session_state or st.session_state.selected_project not in projects:
@@ -466,6 +468,19 @@ if selected != st.session_state.previous_project:
         st.session_state.summary_output = ""
         st.session_state.additional_summary_output = ""
         st.session_state.hero_upload_expanded = True
+        st.session_state.dialog_open = True
+
+    # Reset Deakin state if leaving Deakin
+    if st.session_state.previous_project == "Deakin":
+        st.session_state.uploaded_DEAKIN_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
+        st.session_state.deakin_upload_expanded = True
         st.session_state.dialog_open = True
 
     # Update previous project
@@ -577,11 +592,50 @@ elif st.session_state.selected_project == "Hero":
                         vote(df)
                     else:
                         st.success(f"Combined {len(df)} records by lead_id")
- 
- 
-##########################
-# Main App Layout: Tabs
-##########################
+elif st.session_state.selected_project == "Deakin":
+    # ✅ Define this early so it's always available
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    # Track the dialog state in session state
+    
+        
+    if AUTO_LOAD_ENABLED:
+        # Automatically load CSV from the directory
+        csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
+        df = auto_load_csv(csv_path)
+        if df is not None:
+            st.sidebar.success("Data loaded automatically!")
+            if st.session_state.dialog_open:
+                vote(df)
+    else:
+        # Check if the file is uploaded manually
+        if uploaded_file is not None: 
+            if uploaded_file != st.session_state.uploaded_DEAKIN_file:  # Check if it's a new file
+                st.session_state.uploaded_DEAKIN_file = uploaded_file  # Update the uploaded file in session state
+                st.session_state.dialog_open = True  # Open the dialog again
+                st.session_state.file_data = None  # Clear previous file data
+                st.session_state.filtered_data = None  # Clear filtered data
+                st.session_state.selected_columns = []  # Reset selected columns
+                st.session_state.filters = []  # Clear any applied filters
+                st.session_state.building_text = ""  # Reset building text
+                st.session_state.summary_output = ""  # Reset summary output
+                st.session_state.additional_summary_output = "" # Reset additional summary output
+
+            if st.session_state.dialog_open:
+                try:
+                    df = pd.read_csv(uploaded_file)
+                    vote(df)  # Call the vote function after uploading the file
+                except Exception as e:
+                    st.sidebar.error(f"Error reading CSV: {e}")
+            else:
+                st.sidebar.success("Data loaded successfully!")
+elif st.session_state.selected_project == "Other":
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    if uploaded_file is not None:
+        df = pd.read_csv(uploaded_file)
+        st.session_state.file_data = df
+        st.session_state.filtered_data = df
+        st.sidebar.success("Data loaded successfully!")
+
 
 if st.session_state.selected_columns: 
     st.subheader("Operation Builder") 
@@ -594,6 +648,9 @@ if st.session_state.selected_columns:
     elif st.session_state.selected_project == "Hero":
         load_template_sql_global("hero_template.py", "HERO", "template_sql_global", "mainHeroQueries")
         load_template_sql_global("hero_template.py", "HERO", "template_sql_additional", "restaurantCityQueries") 
+    elif st.session_state.selected_project == "Deakin":
+        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_global", "mainDeakinQueries")
+        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_additional", "deakinRankQueries") 
     else:
         sql_query = {}
 
