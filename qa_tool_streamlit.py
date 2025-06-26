@@ -6,12 +6,77 @@ import re
 import os
 import importlib.util
 import time
+import io
+from typing import Dict, List, Optional, Union
 
 
 ##########################
 # Helper Functions
 ##########################
+class HeroDataProcessor:
+    @staticmethod
+    def load_json(file):
+        """Load JSON Lines file into a DataFrame"""
+        try:
+            # Read the file content
+            if isinstance(file, io.IOBase):
+                content = file.read().decode('utf-8')
+            else:
+                # If it's a string path or file-like object
+                with open(file, 'r', encoding='utf-8') as f:
+                    content = f.read()
+            
+            # Split by newlines and filter out empty lines
+            lines = [line.strip() for line in content.split('\n') if line.strip()]
+            
+            # Parse each line as JSON
+            data = [json.loads(line) for line in lines]
+            
+            return pd.DataFrame(data)
+        except Exception as e:
+            st.error(f"Error loading JSON Lines file: {e}")
+            return None
 
+    @staticmethod
+    def combine_hero_data(a1: Optional[pd.DataFrame], 
+                        a2: Optional[pd.DataFrame], 
+                        a3: Optional[pd.DataFrame]):
+        """Combine Hero project data files into a unified DataFrame based on lead_id"""
+        try:
+            # List to hold all DataFrames that have lead_id
+            dfs = []
+            
+            # Check each input DataFrame
+            for df, name in zip([a1, a2, a3], ['A1', 'A2', 'A3']):
+                if df is not None and 'lead_id' in df.columns:
+                    dfs.append(df)
+                elif df is not None:
+                    st.warning(f"{name} data doesn't contain lead_id column, skipping")
+            
+            if not dfs:
+                st.error("No data with lead_id found to combine")
+                return None
+            
+            # Start with first DataFrame
+            combined = dfs[0]
+            
+            # Merge subsequent DataFrames
+            for df in dfs[1:]:
+                combined = combined.merge(
+                    df,
+                    on='lead_id',
+                    how='outer',
+                    suffixes=('', '_drop')  # Add suffix to identify duplicate columns
+                )
+                
+                # Drop columns that ended with _drop (duplicates from right DF)
+                combined = combined[[col for col in combined.columns if not col.endswith('_drop')]]
+            
+            return combined
+        except Exception as e:
+            st.error(f"Error combining Hero data: {e}")
+            return None
+             
 def apply_filters(df, filters):
     """Apply a list of filter dictionaries to the DataFrame."""
     filtered = df.copy()
@@ -57,21 +122,28 @@ def compute_operation(op, col, filters, df):
         return series.nunique() == 1
     else:
         return f"[Unknown operation: {op}]"
-
 def execute_custom_sql(sql_query, filters, df):
     conn = sqlite3.connect(':memory:')
     try:
-        # Allow REGEXP in SQLite queries
         def regexp(pattern, value):
             if value is None:
                 return False
             return re.match(pattern, str(value)) is not None
         conn.create_function("REGEXP", 2, regexp)
-        
+
         filtered = apply_filters(df, filters)
+        
         if filtered.empty:
             return "[No data available]"
+
+        # ✅ Convert problematic columns to strings
+        for col in filtered.columns:
+            if filtered[col].apply(lambda x: isinstance(x, dict) or isinstance(x, list)).any():
+                filtered[col] = filtered[col].apply(lambda x: str(x))
+
+        # ✅ Now safe to insert into SQLite
         filtered.to_sql('data', conn, index=False, if_exists='replace')
+
         cursor = conn.cursor()
         cursor.execute(sql_query)
         result = cursor.fetchall()
@@ -83,6 +155,7 @@ def execute_custom_sql(sql_query, filters, df):
         return f"[Error executing custom SQL query: {e}]"
     finally:
         conn.close()
+
 
 def run_operations(building_text, df, filters, custom_sql):
     """Find and replace placeholders with computed results."""
@@ -180,7 +253,7 @@ def get_template_operations_list():
     ops.extend(list(template_sql.keys()))
     return ops
 
-def load_template_sql_global(file_path, project_name, session_key, function_name="queries"):
+def load_template_sql_global(file_path, project_name, session_key, function_name="mainDrbQueries"):
     # Remove all pre-existing custom SQL
     st.session_state[session_key] = {}
 
@@ -203,14 +276,63 @@ def load_template_sql_global(file_path, project_name, session_key, function_name
     # for cs_name, cs_sql in template.function_name.items():
         st.session_state[session_key][project_name].update({cs_name: cs_sql})
 
-
-
 def auto_load_csv(file_path="data.csv"):  # Default file path
     try:
         return pd.read_csv(file_path)
     except Exception as e:
         st.sidebar.error(f"Error reading CSV: {e}")
         return None
+
+def apply_filters_to_dict(data: dict, filters: List[dict]) -> dict:
+    """Apply filters to dictionary data"""
+    filtered = {}
+    for key, value in data.items():
+        if isinstance(value, list):
+            # Filter list items
+            filtered_list = []
+            for item in value:
+                include = True
+                for f in filters:
+                    col = f.get("column")
+                    operator = f.get("operator")
+                    filter_value = f.get("value")
+                    
+                    if col in item:
+                        item_value = str(item[col])
+                        if operator == "=" and item_value != str(filter_value):
+                            include = False
+                            break
+                        elif operator == "!=" and item_value == str(filter_value):
+                            include = False
+                            break
+                        elif operator == "contains" and str(filter_value) not in item_value:
+                            include = False
+                            break
+                        # Add other operators as needed
+                
+                if include:
+                    filtered_list.append(item)
+            
+            if filtered_list:
+                filtered[key] = filtered_list
+        else:
+            # For non-list values, just copy them
+            filtered[key] = value
+    
+    return filtered
+
+def dict_to_dataframe(data: dict) -> pd.DataFrame:
+    """Convert dictionary data to DataFrame if possible"""
+    if isinstance(data, dict):
+        # Try to find the most table-like data
+        if 'products' in data and isinstance(data['products'], list):
+            return pd.DataFrame(data['products'])
+        elif 'restaurant_details' in data and isinstance(data['restaurant_details'], list):
+            return pd.DataFrame(data['restaurant_details'])
+        elif len(data) > 0 and isinstance(next(iter(data.values())), list):
+            return pd.DataFrame(next(iter(data.values())))
+    
+    return pd.DataFrame()
 
 ##########################
 # Session State Defaults
@@ -229,24 +351,35 @@ if 'building_text' not in st.session_state:
     st.session_state.building_text = ""
 if 'summary_output' not in st.session_state:
     st.session_state.summary_output = ""
-if 'brand_check' not in st.session_state:
-    st.session_state.brand_check = ""
+if 'additional_summary_output' not in st.session_state:
+    st.session_state.additional_summary_output = ""
 if 'custom_sql_global' not in st.session_state:
     st.session_state.custom_sql_global = {}  # persistent across views
 if 'custom_sql_view' not in st.session_state:
     st.session_state.custom_sql_view = {}  # only for current view
 if 'template_sql_global' not in st.session_state:
     st.session_state.template_sql_global = {}  # persistent across views
-if 'template_sql_brand_check' not in st.session_state:
-    st.session_state.template_sql_brand_check = {}  # persistent across views
-# if 'selected_project' not in st.session_state:
-#     st.session_state.selected_project = None  # persistent across views
+if 'template_sql_additional' not in st.session_state:
+    st.session_state.template_sql_additional = {}  # persistent across views
+if 'selected_project' not in st.session_state:
+    st.session_state.selected_project = None
+if 'hero_role' not in st.session_state:
+    st.session_state.hero_role = None
+if 'vendor_id' not in st.session_state:
+    st.session_state.vendor_id = None
+if 'dialog_open' not in st.session_state:
+    st.session_state.dialog_open = True  # Show dialog initially
+if 'uploaded_DRB_file' not in st.session_state:
+    st.session_state.uploaded_DRB_file = None  
+if 'uploaded_HERO_file' not in st.session_state:
+    st.session_state.uploaded_HERO_file = None  
+if 'uploaded_DEAKIN_file' not in st.session_state:
+    st.session_state.uploaded_DEAKIN_file = None  
+    
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
 
-AUTO_LOAD_ENABLED = False  # Enable to automatically load a csv file in the directory -> For faster debugging
-csv_path = "dump/20250317_Naivas_KE_Nairobi_missing.csv" # The default csv path for debugging
-
+AUTO_LOAD_ENABLED = False   
 ##########################
 # Set the page configuration
 ##########################
@@ -288,163 +421,238 @@ def vote(df):
             st.success("Data loaded successfully!")
             st.rerun()  # Refresh to show the updated data
 
-# Sidebar for file upload and other options
-st.sidebar.header("File Options")
-uploaded_file = st.sidebar.file_uploader("Confirm required field", type="csv")
 
-# ✅ Define this early so it's always available
+
+ 
+# Sidebar for file upload and other options
+st.sidebar.header("Project & File Options") 
+projects = ["DRB", "Hero", "Deakin", "Other"]
+
+# Initialize session state for selected and previous project
+if 'selected_project' not in st.session_state or st.session_state.selected_project not in projects:
+    st.session_state.selected_project = projects[0]  # default to "DRB"
+
+if 'previous_project' not in st.session_state:
+    st.session_state.previous_project = st.session_state.selected_project
+
+# Show the selectbox
+selected = st.sidebar.selectbox(
+    "Select Project",
+    options=projects,
+    index=projects.index(st.session_state.selected_project)
+)
+
+# Handle project change
+if selected != st.session_state.previous_project:
+    # Reset DRB state if leaving DRB
+    if st.session_state.previous_project == "DRB":
+        st.session_state.uploaded_DRB_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
+        st.session_state.dialog_open = True
+
+    # Reset Hero state if leaving Hero
+    if st.session_state.previous_project == "Hero":
+        st.session_state.hero_data = {}
+        st.session_state.uploaded_HERO_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
+        st.session_state.hero_upload_expanded = True
+        st.session_state.dialog_open = True
+
+    # Reset Deakin state if leaving Deakin
+    if st.session_state.previous_project == "Deakin":
+        st.session_state.uploaded_DEAKIN_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
+        st.session_state.deakin_upload_expanded = True
+        st.session_state.dialog_open = True
+
+    # Update previous project
+    st.session_state.previous_project = selected
+
+# Set current selected project
+st.session_state.selected_project = selected
+
+
 custom_sql_all = st.session_state.custom_sql_global.copy()
 custom_sql_all.update(st.session_state.custom_sql_view)
 
-# Track the dialog state in session state
-if 'dialog_open' not in st.session_state:
-    st.session_state.dialog_open = True  # Show dialog initially
+if st.session_state.selected_project == "DRB": 
+    # ✅ Define this early so it's always available
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    # Track the dialog state in session state
+    
+        
+    if AUTO_LOAD_ENABLED:
+        # Automatically load CSV from the directory
+        csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
+        df = auto_load_csv(csv_path)
+        if df is not None:
+            st.sidebar.success("Data loaded automatically!")
+            if st.session_state.dialog_open:
+                vote(df)
+    else:
+        # Check if the file is uploaded manually
+        if uploaded_file is not None: 
+            if uploaded_file != st.session_state.uploaded_DRB_file:  # Check if it's a new file
+                st.session_state.uploaded_DRB_file = uploaded_file  # Update the uploaded file in session state
+                st.session_state.dialog_open = True  # Open the dialog again
+                st.session_state.file_data = None  # Clear previous file data
+                st.session_state.filtered_data = None  # Clear filtered data
+                st.session_state.selected_columns = []  # Reset selected columns
+                st.session_state.filters = []  # Clear any applied filters
+                st.session_state.building_text = ""  # Reset building text
+                st.session_state.summary_output = ""  # Reset summary output
+                st.session_state.additional_summary_output = ""  # Reset brand check
 
-if 'uploaded_file' not in st.session_state:
-    st.session_state.uploaded_file = None 
-
-if AUTO_LOAD_ENABLED:
-    # Automatically load CSV from the directory
-    csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
-    df = auto_load_csv(csv_path)
-    if df is not None:
-        st.sidebar.success("Data loaded automatically!")
-        if st.session_state.dialog_open:
-            vote(df)
-else:
-    # Check if the file is uploaded manually
-    if uploaded_file is not None: 
-        if uploaded_file != st.session_state.uploaded_file:  # Check if it's a new file
-            st.session_state.uploaded_file = uploaded_file  # Update the uploaded file in session state
-            st.session_state.dialog_open = True  # Open the dialog again
-            st.session_state.file_data = None  # Clear previous file data
-            st.session_state.filtered_data = None  # Clear filtered data
-            st.session_state.selected_columns = []  # Reset selected columns
-            st.session_state.filters = []  # Clear any applied filters
-            st.session_state.building_text = ""  # Reset building text
-            st.session_state.summary_output = ""  # Reset summary output
-            st.session_state.brand_check = ""  # Reset brand check
-
-        if "vote" not in st.session_state:
-            try:
-                df = pd.read_csv(uploaded_file)
-                if st.session_state.dialog_open:
-                    vote(df)  # Call the vote function after uploading the file
-                else:
-                    st.sidebar.success("Data loaded successfully!")
-                # pd.set_option('display.max_columns', None)
-                # print(df.head())
-            except Exception as e:
-                st.sidebar.error(f"Error reading CSV: {e}")
-        else:
-            st.sidebar.success("Data loaded successfully!")
-
-
-
-# ✅ Toggle this to show/hide the Manage Custom SQL UI
-SHOW_CUSTOM_SQL_UI = False
-
-if SHOW_CUSTOM_SQL_UI:
-    with st.sidebar.expander("Manage Custom SQL", expanded=False):
-        st.write("### Add New Custom SQL")
-        with st.form("add_custom_sql_form"):
-            cs_name = st.text_input("Query Name")
-            cs_sql = st.text_area("SQL Query", value="-- Write your SQL query here.")
-            cs_scope = st.radio("Scope", options=["global", "view"], index=0)
-            submitted_cs = st.form_submit_button("Add Custom SQL")
-            if submitted_cs:
-                if cs_name and cs_sql:
-                    if cs_scope == "global":
-                        st.session_state.custom_sql_global[cs_name] = cs_sql
+            if "vote" not in st.session_state:
+                try:
+                    df = pd.read_csv(uploaded_file)
+                    if st.session_state.dialog_open:
+                        vote(df)  # Call the vote function after uploading the file
                     else:
-                        st.session_state.custom_sql_view[cs_name] = cs_sql
-                    st.success("Custom SQL added!")
-                    time.sleep(2)
+                        st.sidebar.success("Data loaded successfully!")
+                    # pd.set_option('display.max_columns', None)
+                    # print(df.head())
+                except Exception as e:
+                    st.sidebar.error(f"Error reading CSV: {e}")
+            else:
+                st.sidebar.success("Data loaded successfully!")  
+    
+    
+elif st.session_state.selected_project == "Hero":   
+
+    if 'hero_data' not in st.session_state:
+        st.session_state.hero_data = {}
+    if 'hero_upload_expanded' not in st.session_state:
+        st.session_state.hero_upload_expanded = True  # default expanded
+
+    with st.sidebar.expander("### Upload Hero Project Files", expanded=st.session_state.hero_upload_expanded):
+        st.write("### ")
+
+        # File A1 (Restaurant Data 1)
+        a1_file = st.file_uploader("Upload A1 File (Restaurant Data)", type="json", key="a1_uploader")
+        if a1_file is not None:
+            st.session_state.hero_data['a1'] = HeroDataProcessor.load_json(a1_file)
+
+        # File A2 (Restaurant Metadata)
+        a2_file = st.file_uploader("Upload A2 File (Restaurant Metadata)", type="json", key="a2_uploader")
+        if a2_file is not None:
+            st.session_state.hero_data['a2'] = HeroDataProcessor.load_json(a2_file)
+
+        # File A3 (Product Data)
+        a3_file = st.file_uploader("Upload A3 File (Product Data)", type="json", key="a3_uploader")
+        if a3_file is not None:
+            st.session_state.hero_data['a3'] = HeroDataProcessor.load_json(a3_file)
+
+        # Combine button - only active when A1 and A2 are uploaded
+        can_combine = 'a1' in st.session_state.hero_data and 'a2' in st.session_state.hero_data
+
+        if st.button("Combine Hero Data by lead_id", disabled=not can_combine):
+            combined = HeroDataProcessor.combine_hero_data(
+                st.session_state.hero_data.get('a1'),
+                st.session_state.hero_data.get('a2'),
+                st.session_state.hero_data.get('a3')
+            )
+            if combined is not None:
+                st.session_state.uploaded_HERO_file = combined
+                st.session_state.dialog_open = True
+                st.session_state.hero_upload_expanded = False
+
+                # Shuffle combined data to match DRB behavior
+                df = combined.sample(frac=1).reset_index(drop=True)
+
+                if AUTO_LOAD_ENABLED:
+                    st.session_state.selected_columns = df.columns.tolist()
+                    st.session_state.file_data = df
+                    st.session_state.filtered_data = df
+                    st.session_state.selected_cols = True
+                    st.session_state.dialog_open = False
+                    st.success("Hero data combined and loaded automatically!")
                     st.rerun()
                 else:
-                    st.error("Please provide both a query name and SQL text.")
-
-        with st.container():
-            st.markdown("### Existing Custom SQL Queries")
-            if custom_sql_all:
-                for key, sql in custom_sql_all.items():
-                    st.markdown(f"**{key}**:")
-                    st.code(sql, language="sql")
-            else:
-                st.warning("No custom SQL queries defined.")
-
-
-# with st.sidebar.expander("View Template SQL", expanded=False):
-#     st.markdown("### Existing Templates")
-#     project_sql_all = {}
-#     project_sql_all.update(st.session_state.template_sql_global)
-
-#     if project_sql_all:
-#         for project, sql_kv in project_sql_all.items():
-#             st.markdown(f"#### {project}")
-#             for key, sql in sql_kv.items():
-#                 # Break long SQL statements into multiple lines
-#                 st.markdown(f"**{key}**:")
-#                 st.code(sql, language="sql")  # Multi-line SQL formatting
-#         else:
-#             st.warning("No Project Templates query was defined.")
+                    # Show the vote dialog
+                    if st.session_state.dialog_open:
+                        vote(df)
+                    else:
+                        st.success(f"Combined {len(df)} records by lead_id")
+elif st.session_state.selected_project == "Deakin":
+    # ✅ Define this early so it's always available
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    # Track the dialog state in session state
     
+        
+    if AUTO_LOAD_ENABLED:
+        # Automatically load CSV from the directory
+        csv_path = os.path.join(os.getcwd(), csv_path)  # Adjust path if necessary
+        df = auto_load_csv(csv_path)
+        if df is not None:
+            st.sidebar.success("Data loaded automatically!")
+            if st.session_state.dialog_open:
+                vote(df)
+    else:
+        # Check if the file is uploaded manually
+        if uploaded_file is not None: 
+            if uploaded_file != st.session_state.uploaded_DEAKIN_file:  # Check if it's a new file
+                st.session_state.uploaded_DEAKIN_file = uploaded_file  # Update the uploaded file in session state
+                st.session_state.dialog_open = True  # Open the dialog again
+                st.session_state.file_data = None  # Clear previous file data
+                st.session_state.filtered_data = None  # Clear filtered data
+                st.session_state.selected_columns = []  # Reset selected columns
+                st.session_state.filters = []  # Clear any applied filters
+                st.session_state.building_text = ""  # Reset building text
+                st.session_state.summary_output = ""  # Reset summary output
+                st.session_state.additional_summary_output = "" # Reset additional summary output
 
-##########################
-# Main App Layout: Tabs
-##########################
+            if st.session_state.dialog_open:
+                try:
+                    df = pd.read_csv(uploaded_file)
+                    vote(df)  # Call the vote function after uploading the file
+                except Exception as e:
+                    st.sidebar.error(f"Error reading CSV: {e}")
+            else:
+                st.sidebar.success("Data loaded successfully!")
+elif st.session_state.selected_project == "Other":
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    if uploaded_file is not None:
+        df = pd.read_csv(uploaded_file)
+        st.session_state.file_data = df
+        st.session_state.filtered_data = df
+        st.sidebar.success("Data loaded successfully!")
+
 
 if st.session_state.selected_columns: 
     st.subheader("Operation Builder") 
 
     # Get a string representation of current filters
-    filters_str = get_filters_string(st.session_state.filters) 
-
-
-    load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "mainDrbQueries")
-    load_template_sql_global("drb_template.py", "DRB", "template_sql_brand_check", "drbBrandQueries") 
-    # load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "queries")
-    # load_template_sql_global("drb_template.py", "DRB", "template_sql_brand_check", "brandQueries")
-
-    # print(st.session_state.template_sql_global)
-    # print(st.session_state.template_sql_brand_check)
-    # st.sidebar.success("DRB template loaded successfully!")
-
-    # # Define the dropdown
-    # selected_option = st.selectbox(
-    #     "Select the Project Template: (Optional)",
-    #     options=["None", "DRB", "DHero"]
-    # )
-    # # Execute load_template_sql_global based on the selected option
-    # if selected_option == "DRB":
-    #     st.session_state.selected_project = "DRB"
-    #     load_template_sql_global("drb_template.py", "DRB", "template_sql_global")
-    #     st.sidebar.success("DRB template loaded successfully!")
-    # elif selected_option == "DHero":
-    #     st.session_state.selected_project = "DHero"
-    #     load_template_sql_global("dhero_template.py", "DHero", "template_sql_global")
-    #     st.sidebar.success("DHero template loaded successfully!")
-    # elif selected_option == "None":
-    #     st.session_state.template_sql_global = {}
-    #     st.sidebar.info("No template selected.")
-
-    # template_ops_list = get_template_operations_list()
-    # selected_template_ops = st.selectbox(
-    #     "Select the Template Operations: (Optional)",
-    #     options=template_ops_list
-    # )
-
-    # if st.button("Insert Template Operation"):
-    #     if not selected_template_ops:
-    #         st.error("Please select an operation.")
-    #     else:
-    #         if filters_str:
-    #             placeholder = f"{{Template (name={selected_template_ops}, filters=\"{filters_str}\")}}"
-    #         else:
-    #             placeholder = f"{{Custom SQL(name={selected_template_ops})}}"
-    #         st.session_state.building_text += placeholder + "\n" 
-    #         st.sidebar.success("Template Operation inserted into Building Box.")
-    #         st.rerun()
+    filters_str = get_filters_string(st.session_state.filters)  
+    if st.session_state.selected_project == "DRB":
+        load_template_sql_global("drb_template.py", "DRB", "template_sql_global", "mainDrbQueries")
+        load_template_sql_global("drb_template.py", "DRB", "template_sql_additional", "drbBrandQueries") 
+    elif st.session_state.selected_project == "Hero":
+        load_template_sql_global("hero_template.py", "HERO", "template_sql_global", "mainHeroQueries")
+        load_template_sql_global("hero_template.py", "HERO", "template_sql_additional", "restaurantCityQueries") 
+    elif st.session_state.selected_project == "Deakin":
+        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_global", "mainDeakinQueries")
+        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_additional", "deakinRankQueries") 
+    else:
+        sql_query = {}
 
     col1, col2 = st.columns(2)
     
@@ -483,38 +691,13 @@ if st.session_state.selected_columns:
             # Append the placeholder to the building text
             st.session_state.building_text += placeholder + "\n" 
             st.rerun()
-            st.sidebar.success("Operation inserted into Building Box.")
-
-    # Create two columns for displaying the building text and current state
-    # col3, col4 = st.columns((3, 2))
-    # with col3:
-    #     st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
-    # with col4:
-    #     # Show the current state of building_text
-    #     st.write("Current State of Building Text:")
-    #     st.code(st.session_state.building_text)
+            st.sidebar.success("Operation inserted into Building Box.") 
 
     st.text_area("Building Box", value=st.session_state.building_text, height=150, key="building_box_area")
 
-    col5, col6 = st.columns((1, 2))
-
-    # with col6:
-    #     if st.button("Submit Building Box (after manual change)"):
-    #         st.session_state.building_text = st.session_state.building_box_area
-    #         # st.sidebar.success("Building Box submitted.")
-    #         st.rerun() 
-    # with col6:
-    #     if st.button("Submit Building Box (after manual change)"):
-    #         st.session_state.building_text = st.session_state.building_box_area
-    #         # st.sidebar.success("Building Box submitted.")
-    #         st.rerun() 
+    col5, col6 = st.columns((1, 2)) 
             
-    with col5:       
-        # if st.button("🆑 Clear Building Box"): 
-        #     st.session_state.building_text = ""
-        #     st.sidebar.success("Building Box cleared.")
-        #     st.rerun()
-                   
+    with col5:      
         if st.button("▶️ Run Operations"):
             st.session_state.building_text = st.session_state.building_box_area
             # st.rerun() 
@@ -522,52 +705,29 @@ if st.session_state.selected_columns:
             # st.rerun() 
             with col6: 
                 if st.session_state.file_data is None:
-                    st.error("No CSV data available.")
+                    st.error("No data available.")
                 elif st.session_state.building_text.strip() == "":
                     st.error("Building Box is empty.")
                 else:
                     try:
-                        sql_brand_check = st.session_state.template_sql_brand_check.copy()
+                        sql_additional_check = st.session_state.template_sql_additional.copy()
                         sql_all = st.session_state.custom_sql_global.copy()
                         sql_all.update(st.session_state.template_sql_global)
-                        sql_all.update(st.session_state.custom_sql_view)
-                        # print(sql_all)
-                        # print(sql_brand_check)
+                        sql_all.update(st.session_state.custom_sql_view) 
                         placeholder = st.empty()
                         placeholder.info("Executing operation...")
                         summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
-                        brandCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_brand_check)
+                        additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check)
                         placeholder.empty()
                         st.success("Done!")
                         st.session_state.summary_output = summary
-                        st.session_state.brand_check = brandCheck
+                        st.session_state.additional_summary_output = additionalSummaryCheck
                         st.rerun()
                     except Exception as e:
                         st.error(f"Error running operations: {e}")
-
-
+ 
     st.text_area("Summary Output", value=st.session_state.summary_output, height=400)   
-    st.text_area("Brand Check", value=st.session_state.brand_check, height=200)   
-
-    
-    # if st.button("Copy Summary Output"):   
-    #     summary_output = st.session_state.get("summary_output", "No summary available.")
-
-    #     # Add a button with JavaScript to copy the summary output to the clipboard
-    #     copy_button = f"""
-    #         <button onclick="copyToClipboard()">Copy Summary Output</button>
-    #         <script>
-    #         function copyToClipboard() {{
-    #             navigator.clipboard.writeText(`{summary_output}`);
-    #             alert('Summary Output copied to clipboard!');
-    #         }}
-    #         </script>
-    #     """
-    #     print(summary_output)
-    #     st.markdown(copy_button, unsafe_allow_html=True)
-
-
-
+    st.text_area("Additional Summary Output", value=st.session_state.additional_summary_output, height=200)    
 
 # Ensure the state is synchronized, you might want to use st.experimental_rerun() if needed to refresh after submission
 
