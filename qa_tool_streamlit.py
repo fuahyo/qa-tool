@@ -38,16 +38,16 @@ class HeroDataProcessor:
             return None
 
     @staticmethod
-    def combine_hero_data(a1: Optional[pd.DataFrame], 
-                        a2: Optional[pd.DataFrame], 
-                        a3: Optional[pd.DataFrame]):
+    def combine_hero_data(a1: Optional[pd.DataFrame], a2: Optional[pd.DataFrame]):
+    # def combine_hero_data(a1: Optional[pd.DataFrame], a2: Optional[pd.DataFrame], a3: Optional[pd.DataFrame]):
         """Combine Hero project data files into a unified DataFrame based on lead_id"""
         try:
             # List to hold all DataFrames that have lead_id
             dfs = []
             
             # Check each input DataFrame
-            for df, name in zip([a1, a2, a3], ['A1', 'A2', 'A3']):
+            for df, name in zip([a1, a2], ['A1', 'A2']):
+            # for df, name in zip([a1, a2, a3], ['A1', 'A2', 'A3']):
                 if df is not None and 'lead_id' in df.columns:
                     dfs.append(df)
                 elif df is not None:
@@ -122,7 +122,7 @@ def compute_operation(op, col, filters, df):
         return series.nunique() == 1
     else:
         return f"[Unknown operation: {op}]"
-def execute_custom_sql(sql_query, filters, df):
+def execute_custom_sql(sql_query, filters, df, menu_df=None, old_df=None):
     conn = sqlite3.connect(':memory:')
     try:
         def regexp(pattern, value):
@@ -131,18 +131,30 @@ def execute_custom_sql(sql_query, filters, df):
             return re.match(pattern, str(value)) is not None
         conn.create_function("REGEXP", 2, regexp)
 
-        filtered = apply_filters(df, filters)
+        filtered_main_df = apply_filters(df, filters)
         
-        if filtered.empty:
+        if filtered_main_df.empty:
             return "[No data available]"
 
         # ✅ Convert problematic columns to strings
-        for col in filtered.columns:
-            if filtered[col].apply(lambda x: isinstance(x, dict) or isinstance(x, list)).any():
-                filtered[col] = filtered[col].apply(lambda x: str(x))
+        for col in filtered_main_df.columns:
+            if filtered_main_df[col].apply(lambda x: isinstance(x, dict) or isinstance(x, list)).any():
+                filtered_main_df[col] = filtered_main_df[col].apply(lambda x: str(x))
 
         # ✅ Now safe to insert into SQLite
-        filtered.to_sql('data', conn, index=False, if_exists='replace')
+        filtered_main_df.to_sql('data', conn, index=False, if_exists='replace')
+
+        if menu_df is not None and not menu_df.empty:
+            for col in menu_df.columns:
+                if menu_df[col].apply(lambda x: isinstance(x, dict) or isinstance(x, list)).any():
+                    menu_df[col] = menu_df[col].apply(lambda x: str(x))
+            menu_df.to_sql('menu_data', conn, index=False, if_exists='replace')
+
+        if old_df is not None and not old_df.empty:
+            for col in old_df.columns:
+                if old_df[col].apply(lambda x: isinstance(x, dict) or isinstance(x, list)).any():
+                    old_df[col] = old_df[col].apply(lambda x: str(x))
+            old_df.to_sql('old_data', conn, index=False, if_exists='replace')
 
         cursor = conn.cursor()
         cursor.execute(sql_query)
@@ -187,7 +199,12 @@ def run_operations(building_text, df, filters, custom_sql):
                     results[ph] = f"[SQL query '{query_name}' not found]"
                     continue
                 try:
-                    res = execute_custom_sql(sql_query, filters, df)
+                    if query_name == "item_coverage_check" and st.session_state.selected_project == "Hero" and st.session_state.hero_menu_data is not None:
+                        res = execute_custom_sql(sql_query, filters, df, menu_df=st.session_state.hero_menu_data)
+                    elif query_name == "lead_id_continuity_check" and st.session_state.selected_project == "Hero" and st.session_state.hero_old_restaurant_data is not None:
+                        res = execute_custom_sql(sql_query, filters, df, old_df=st.session_state.hero_old_restaurant_data)
+                    else:
+                        res = execute_custom_sql(sql_query, filters, df)
                     results[ph] = res
                 except Exception as e:
                     results[ph] = f"[Error: {e}]"
@@ -204,7 +221,18 @@ def run_operations(building_text, df, filters, custom_sql):
                 else:
                     for query_name, sql_query in sql_queries.items():  # Loop through key-value pairs in queries
                         try:
-                            res = execute_custom_sql(sql_query, filters, df)
+                            # For 'Template' operations, if a specific query inside needs menu_df, handle it here too.
+                            # For item_coverage_check inside a template, it will be handled by the main 'Custom SQL' block above
+                            # if the placeholder refers to it directly. If it's part of a template loop, it needs to be careful.
+                            # Assuming item_coverage_check will be called as a direct 'Custom SQL' for simplicity for now.
+                            # If it needs to be inside a template loop and use menu_df, more complex logic is needed.
+                            # For now, let's keep it simple: only direct Custom SQL call handles menu_df.
+                            if project_name == "HERO" and query_name == "item_coverage_check" and st.session_state.hero_menu_data is not None:
+                                res = execute_custom_sql(sql_query, filters, df, menu_df=st.session_state.hero_menu_data)
+                            elif project_name == "HERO" and query_name == "lead_id_continuity_check" and st.session_state.hero_old_restaurant_data is not None:
+                                res = execute_custom_sql(sql_query, filters, df, old_df=st.session_state.hero_old_restaurant_data)
+                            else:
+                                res = execute_custom_sql(sql_query, filters, df)
                             results[ph][query_name] = res
                         except Exception as e:
                             results[ph][query_name] = f"[Error in '{query_name}': {e}]"
@@ -272,7 +300,7 @@ def load_template_sql_global(file_path, project_name, session_key, function_name
     sql_queries = getattr(template, function_name)
     
     # Update the session_state with the queries
-    for cs_name, cs_sql in sql_queries.items():
+    for cs_name, cs_sql in sql_queries().items():
     # for cs_name, cs_sql in template.function_name.items():
         st.session_state[session_key][project_name].update({cs_name: cs_sql})
 
@@ -375,6 +403,12 @@ if 'uploaded_HERO_file' not in st.session_state:
     st.session_state.uploaded_HERO_file = None  
 if 'uploaded_DEAKIN_file' not in st.session_state:
     st.session_state.uploaded_DEAKIN_file = None  
+if 'hero_menu_data' not in st.session_state:
+    st.session_state.hero_menu_data = None
+if 'hero_old_restaurant_data' not in st.session_state:
+    st.session_state.hero_old_restaurant_data = None
+if 'uploaded_WOLT_file' not in st.session_state:
+    st.session_state.uploaded_WOLT_file = None
     
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
@@ -426,7 +460,7 @@ def vote(df):
  
 # Sidebar for file upload and other options
 st.sidebar.header("Project & File Options") 
-projects = ["DRB", "Hero", "Deakin", "Other"]
+projects = ["DRB", "Hero", "Deakin", "Other", "Wolt"]
 
 # Initialize session state for selected and previous project
 if 'selected_project' not in st.session_state or st.session_state.selected_project not in projects:
@@ -469,6 +503,7 @@ if selected != st.session_state.previous_project:
         st.session_state.additional_summary_output = ""
         st.session_state.hero_upload_expanded = True
         st.session_state.dialog_open = True
+        st.session_state.hero_menu_data = None
 
     # Reset Deakin state if leaving Deakin
     if st.session_state.previous_project == "Deakin":
@@ -481,6 +516,18 @@ if selected != st.session_state.previous_project:
         st.session_state.summary_output = ""
         st.session_state.additional_summary_output = ""
         st.session_state.deakin_upload_expanded = True
+        st.session_state.dialog_open = True
+
+    # Reset Wolt state if leaving Wolt
+    if st.session_state.previous_project == "Wolt":
+        st.session_state.uploaded_WOLT_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
         st.session_state.dialog_open = True
 
     # Update previous project
@@ -547,19 +594,24 @@ elif st.session_state.selected_project == "Hero":
         st.write("### ")
 
         # File A1 (Restaurant Data 1)
-        a1_file = st.file_uploader("Upload A1 File (Restaurant Data)", type="json", key="a1_uploader")
+        a1_file = st.file_uploader("Upload A1 File (Restaurant Data 1)", type="json", key="a1_uploader")
         if a1_file is not None:
             st.session_state.hero_data['a1'] = HeroDataProcessor.load_json(a1_file)
 
-        # File A2 (Restaurant Metadata)
-        a2_file = st.file_uploader("Upload A2 File (Restaurant Metadata)", type="json", key="a2_uploader")
+        # File A2 (Restaurant data 2)
+        a2_file = st.file_uploader("Upload A2 File (Restaurant data 2)", type="json", key="a2_uploader")
         if a2_file is not None:
             st.session_state.hero_data['a2'] = HeroDataProcessor.load_json(a2_file)
 
-        # File A3 (Product Data)
-        a3_file = st.file_uploader("Upload A3 File (Product Data)", type="json", key="a3_uploader")
+        # File A3 (Menu Data)
+        a3_file = st.file_uploader("Upload A3 File (Menu Data)", type="json", key="a3_uploader")
         if a3_file is not None:
-            st.session_state.hero_data['a3'] = HeroDataProcessor.load_json(a3_file)
+            st.session_state.hero_menu_data = HeroDataProcessor.load_json(a3_file)
+
+        # File Old Restaurant Data (A1/A2 File)
+        old_restaurant_file = st.file_uploader("Upload Old Restaurant Data (A1/A2 File)", type="json", key="old_restaurant_uploader")
+        if old_restaurant_file is not None:
+            st.session_state.hero_old_restaurant_data = HeroDataProcessor.load_json(old_restaurant_file)
 
         # Combine button - only active when A1 and A2 are uploaded
         can_combine = 'a1' in st.session_state.hero_data and 'a2' in st.session_state.hero_data
@@ -568,7 +620,7 @@ elif st.session_state.selected_project == "Hero":
             combined = HeroDataProcessor.combine_hero_data(
                 st.session_state.hero_data.get('a1'),
                 st.session_state.hero_data.get('a2'),
-                st.session_state.hero_data.get('a3')
+                # st.session_state.hero_data.get('a3')
             )
             if combined is not None:
                 st.session_state.uploaded_HERO_file = combined
@@ -635,6 +687,28 @@ elif st.session_state.selected_project == "Other":
         st.session_state.file_data = df
         st.session_state.filtered_data = df
         st.sidebar.success("Data loaded successfully!")
+elif st.session_state.selected_project == "Wolt":
+    uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
+    if uploaded_file is not None: 
+        if uploaded_file != st.session_state.uploaded_WOLT_file:  # Check if it's a new file
+            st.session_state.uploaded_WOLT_file = uploaded_file  # Update the uploaded file in session state
+            st.session_state.dialog_open = True  # Open the dialog again
+            st.session_state.file_data = None  # Clear previous file data
+            st.session_state.filtered_data = None  # Clear filtered data
+            st.session_state.selected_columns = []  # Reset selected columns
+            st.session_state.filters = []  # Clear any applied filters
+            st.session_state.building_text = ""  # Reset building text
+            st.session_state.summary_output = ""  # Reset summary output
+            st.session_state.additional_summary_output = "" # Reset additional summary output
+
+        if st.session_state.dialog_open:
+            try:
+                df = pd.read_csv(uploaded_file)
+                vote(df)  # Call the vote function after uploading the file
+            except Exception as e:
+                st.sidebar.error(f"Error reading CSV: {e}")
+        else:
+            st.sidebar.success("Data loaded successfully!")
 
 
 if st.session_state.selected_columns: 
@@ -647,10 +721,13 @@ if st.session_state.selected_columns:
         load_template_sql_global("drb_template.py", "DRB", "template_sql_additional", "drbBrandQueries") 
     elif st.session_state.selected_project == "Hero":
         load_template_sql_global("hero_template.py", "HERO", "template_sql_global", "mainHeroQueries")
-        load_template_sql_global("hero_template.py", "HERO", "template_sql_additional", "restaurantCityQueries") 
+        load_template_sql_global("hero_template.py", "HERO", "template_sql_additional", "restaurantMenuQueries") 
     elif st.session_state.selected_project == "Deakin":
         load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_global", "mainDeakinQueries")
         load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_additional", "deakinRankQueries") 
+    elif st.session_state.selected_project == "Wolt":
+        load_template_sql_global("wolt_template.py", "WOLT", "template_sql_global", "mainWoltQueries")
+        load_template_sql_global("wolt_template.py", "WOLT", "template_sql_additional", "woltAdditionalQueries")
     else:
         sql_query = {}
 
@@ -717,7 +794,10 @@ if st.session_state.selected_columns:
                         placeholder = st.empty()
                         placeholder.info("Executing operation...")
                         summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
-                        additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check)
+                        if st.session_state.selected_project == "Hero" and st.session_state.hero_menu_data is not None:
+                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.hero_menu_data, st.session_state.filters, sql_additional_check)
+                        else:
+                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check)
                         placeholder.empty()
                         st.success("Done!")
                         st.session_state.summary_output = summary

@@ -11,7 +11,20 @@ class QATemplate:
             """,
             # 2. Lead ID Continuity Check - (Simplified for single file. Full check requires previous file data)
             "lead_id_continuity_check": """
-                SELECT 'Lead ID continuity check cannot be fully performed with a single file. This check is designed for comparing new data against a previous refresh to ensure at least 95% of old IDs are present.' AS status;
+                SELECT
+                    CASE
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('old_data')) THEN
+                            CASE
+                                WHEN (CAST(COUNT(DISTINCT d.lead_id) AS REAL) * 100.0 / COUNT(DISTINCT od.lead_id)) >= 95.0 THEN
+                                    'Lead ID continuity is maintained (at least 95% of old IDs are present).'
+                                ELSE
+                                    (COUNT(DISTINCT od.lead_id) - COUNT(DISTINCT d.lead_id)) || ' unique leads are missing from the old file.'
+                            END
+                        ELSE
+                            'N/A: Old restaurant data not provided for lead ID continuity check.'
+                    END AS lead_id_continuity_status
+                FROM data AS d
+                LEFT JOIN old_data AS od ON d.lead_id = od.lead_id;
             """,
             # 3. Date Format Check
             "date_format_check": """
@@ -63,8 +76,8 @@ class QATemplate:
                     END AS coordinates_status
                 FROM data LIMIT 1;
             """,
-            # 7. Data Type Format Check
-            "data_type_format_check": """
+            # 7. Data Type Format Check (Restaurant only)
+            "data_type_format_check_restaurant": """
                 SELECT
                     CASE
                         WHEN EXISTS (
@@ -72,17 +85,15 @@ class QATemplate:
                             WHERE
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_lat') AND typeof(CAST(input_lat AS REAL)) NOT IN ('real', 'integer') AND input_lat IS NOT NULL AND input_lat != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_long') AND typeof(CAST(input_long AS REAL)) NOT IN ('real', 'integer') AND input_long IS NOT NULL AND input_long != '') OR
-                                (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_rating') AND typeof(CAST(restaurant_rating AS REAL)) NOT IN ('real', 'integer') AND restaurant_rating IS NOT NULL AND restaurant_rating != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_position') AND typeof(CAST(restaurant_position AS INTEGER)) NOT IN ('integer') AND restaurant_position IS NOT NULL AND restaurant_position != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'number_of_ratings') AND typeof(CAST(number_of_ratings AS INTEGER)) NOT IN ('integer') AND number_of_ratings IS NOT NULL AND number_of_ratings != '')
                         ) THEN
-                            'Found data type inconsistencies in float or integer fields. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
+                            'Found data type inconsistencies in float or integer fields (Restaurant Data). IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
                                 SELECT lead_id FROM data
                                 WHERE
                                     (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_lat') AND typeof(CAST(input_lat AS REAL)) NOT IN ('real', 'integer') AND input_lat IS NOT NULL AND input_lat != '') OR
                                     (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_long') AND typeof(CAST(input_long AS REAL)) NOT IN ('real', 'integer') AND input_long IS NOT NULL AND input_long != '') OR
-                                    (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '') OR
                                     (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_rating') AND typeof(CAST(restaurant_rating AS REAL)) NOT IN ('real', 'integer') AND restaurant_rating IS NOT NULL AND restaurant_rating != '') OR
                                     (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_position') AND typeof(CAST(restaurant_position AS INTEGER)) NOT IN ('integer') AND restaurant_position IS NOT NULL AND restaurant_position != '') OR
                                     (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'number_of_ratings') AND typeof(CAST(number_of_ratings AS INTEGER)) NOT IN ('integer') AND number_of_ratings IS NOT NULL AND number_of_ratings != '')
@@ -90,25 +101,23 @@ class QATemplate:
                             )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_lat') AND typeof(CAST(input_lat AS REAL)) NOT IN ('real', 'integer') AND input_lat IS NOT NULL AND input_lat != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_long') AND typeof(CAST(input_long AS REAL)) NOT IN ('real', 'integer') AND input_long IS NOT NULL AND input_long != '') OR
-                                (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_rating') AND typeof(CAST(restaurant_rating AS REAL)) NOT IN ('real', 'integer') AND restaurant_rating IS NOT NULL AND restaurant_rating != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_position') AND typeof(CAST(restaurant_position AS INTEGER)) NOT IN ('integer') AND restaurant_position IS NOT NULL AND restaurant_position != '') OR
                                 (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'number_of_ratings') AND typeof(CAST(number_of_ratings AS INTEGER)) NOT IN ('integer') AND number_of_ratings IS NOT NULL AND number_of_ratings != '')
                             ) > 10 THEN ', ...' ELSE '' END)
                         WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_lat') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'input_long') AND
-                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_rating') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_position') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'number_of_ratings') THEN
-                            'N/A: No relevant numeric fields found for data type format check.'
+                            'N/A: No relevant numeric fields found for data type format check (Restaurant Data).'
                         ELSE
-                            'The data type for each field is correct.'
-                    END AS data_type_format_status
+                            'The data type for each field is correct (Restaurant Data).'
+                    END AS data_type_format_status_restaurant
                 FROM data LIMIT 1;
             """,
-            # 8. Field Order and Schema Alignment Check
-            "field_order_schema_alignment_check": """
+            # 8. Field Order and Schema Alignment Check (Restaurant only)
+            "field_order_schema_alignment_check_restaurant": """
                 WITH ExpectedColumns AS (
                     SELECT 'date' AS column_name, 1 AS position UNION ALL
                     SELECT 'input_lat', 2 AS position UNION ALL
@@ -134,16 +143,7 @@ class QATemplate:
                     SELECT 'free_field', 22 AS position UNION ALL
                     SELECT 'opening_hours', 23 AS position UNION ALL
                     SELECT 'restaurant_delivery_zones', 24 AS position UNION ALL
-                    SELECT 'restaurant_tags', 25 AS position UNION ALL
-                    SELECT 'currency', 26 AS position UNION ALL
-                    SELECT 'item_description', 27 AS position UNION ALL
-                    SELECT 'item_id', 28 AS position UNION ALL
-                    SELECT 'item_is_promoted', 29 AS position UNION ALL
-                    SELECT 'item_name', 30 AS position UNION ALL
-                    SELECT 'item_price', 31 AS position UNION ALL
-                    SELECT 'menu_category', 32 AS position UNION ALL
-                    SELECT 'menu_item_image_url', 33 AS position UNION ALL
-                    SELECT 'original_price', 34 AS position
+                    SELECT 'restaurant_tags', 25 AS position
                 ),
                 ActualColumns AS (
                     SELECT name AS column_name, ROW_NUMBER() OVER (ORDER BY cid) AS position
@@ -152,34 +152,33 @@ class QATemplate:
                 SELECT
                     CASE
                         WHEN (SELECT COUNT(*) FROM ExpectedColumns) != (SELECT COUNT(*) FROM ActualColumns)
-                        THEN 'There is an issue with the fields and order. Missing or extra fields.'
+                        THEN 'Restaurant schema issue: Missing or extra fields. Expected: ' || (SELECT COUNT(*) FROM ExpectedColumns) || ', Found: ' || (SELECT COUNT(*) FROM ActualColumns)
                         WHEN COUNT(CASE WHEN e.position != a.position OR e.column_name != a.column_name THEN 1 END) > 0
-                        THEN 'There is an issue with the fields order or names.'
-                        ELSE 'The required fields are ordered, aligned with the spec.'
-                    END AS field_order_status
+                        THEN 'Restaurant schema issue: Incorrect field order or names.'
+                        ELSE 'The required fields for restaurant data are ordered and aligned with the spec.'
+                    END AS field_order_status_restaurant
                 FROM
                     ActualColumns AS a
                 LEFT JOIN
                     ExpectedColumns AS e ON a.column_name = e.column_name AND a.position = e.position;
             """,
-            # 9. Main Cuisine Check
-            "main_cuisine_check": """
+            # 9. Main Cuisine and Cuisine Name Values Check (A1 and A2 comparison)
+            "main_cuisine_cuisine_name_values_check": """
                 SELECT
                     CASE
                         WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'main_cuisine') AND
                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'cuisine_name') THEN
                             (SELECT
                                 CASE
-                                    WHEN COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) > 0 THEN
-                                        'Found null or empty main_cuisine. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE main_cuisine IS NULL OR main_cuisine = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                    WHEN COUNT(CASE WHEN json_valid(cuisine_name) AND json_array_length(cuisine_name) > 0 AND main_cuisine != json_extract(cuisine_name, '$[0]') THEN 1 END) > 0 THEN
-                                        'Found main_cuisine not matching the first item in cuisine_name. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE json_valid(cuisine_name) AND json_array_length(cuisine_name) > 0 AND main_cuisine != json_extract(cuisine_name, '$[0]') LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN json_valid(cuisine_name) AND json_array_length(cuisine_name) > 0 AND main_cuisine != json_extract(cuisine_name, '$[0]') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                    ELSE 'The main cuisine has only one cuisine (captured from the first item in cuisine_name list).'
+                                    WHEN COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) = COUNT(CASE WHEN cuisine_name = '{}' THEN 1 END) THEN
+                                        'The amount of missing main_cuisine and cuisine_name is the same.'
+                                    ELSE
+                                        'The amount of missing main_cuisine (' || COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) || ') and cuisine_name empty objects (' || COUNT(CASE WHEN cuisine_name = '{}' THEN 1 END) || ') are not the same.'
                                 END
-                            )
+                            FROM data)
                         ELSE
                             'N/A: Missing main_cuisine or cuisine_name fields.'
-                    END AS main_cuisine_status
+                    END AS main_cuisine_cuisine_name_values_check
                 FROM data LIMIT 1;
             """,
             # 10. Restaurant Country Code Check
@@ -216,8 +215,8 @@ class QATemplate:
                     END AS restaurant_delivers_status
                 FROM data LIMIT 1;
             """,
-            # 12. Null Values Alignment
-            "null_values_alignment_check": """
+            # 12. Null Values Alignment (Restaurant only)
+            "null_values_alignment_check_restaurant": """
                 SELECT
                     CASE
                         WHEN EXISTS (
@@ -246,18 +245,9 @@ class QATemplate:
                                 (TRIM(free_field) = '' OR free_field = '{}' OR free_field IS NULL) AND free_field IS NOT NULL OR
                                 (opening_hours = '' OR opening_hours = '{}' OR opening_hours IS NULL) AND opening_hours IS NOT NULL OR
                                 (restaurant_delivery_zones = '' OR restaurant_delivery_zones = '{}' OR restaurant_delivery_zones IS NULL) AND restaurant_delivery_zones IS NOT NULL OR
-                                (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL OR
-                                (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
-                                (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
-                                (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
-                                (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
-                                (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
-                                (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
-                                (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
-                                (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
-                                (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
+                                (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL
                         ) THEN
-                            'Found fields with empty string or empty object values instead of NULL. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
+                            'Found fields with empty string or empty object values instead of NULL (Restaurant Data). IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
                                 SELECT lead_id FROM data
                                 WHERE
                                     (date = '' OR date = '{}' OR date IS NULL) AND date IS NOT NULL OR
@@ -283,16 +273,7 @@ class QATemplate:
                                     (TRIM(free_field) = '' OR free_field = '{}' OR free_field IS NULL) AND free_field IS NOT NULL OR
                                     (opening_hours = '' OR opening_hours = '{}' OR opening_hours IS NULL) AND opening_hours IS NOT NULL OR
                                     (restaurant_delivery_zones = '' OR restaurant_delivery_zones = '{}' OR restaurant_delivery_zones IS NULL) AND restaurant_delivery_zones IS NOT NULL OR
-                                    (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL OR
-                                    (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
-                                    (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
-                                    (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
-                                    (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
-                                    (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
-                                    (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
-                                    (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
-                                    (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
-                                    (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
+                                    (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL
                                 LIMIT 10
                             )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
                                 (date = '' OR date = '{}' OR date IS NULL) AND date IS NOT NULL OR
@@ -318,49 +299,182 @@ class QATemplate:
                                 (TRIM(free_field) = '' OR free_field = '{}' OR free_field IS NULL) AND free_field IS NOT NULL OR
                                 (opening_hours = '' OR opening_hours = '{}' OR opening_hours IS NULL) AND opening_hours IS NOT NULL OR
                                 (restaurant_delivery_zones = '' OR restaurant_delivery_zones = '{}' OR restaurant_delivery_zones IS NULL) AND restaurant_delivery_zones IS NOT NULL OR
-                                (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL OR
-                                (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
-                                (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
-                                (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
-                                (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
-                                (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
-                                (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
-                                (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
-                                (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
-                                (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
+                                (restaurant_tags = '' OR restaurant_tags = '{}' OR restaurant_tags IS NULL) AND restaurant_tags IS NOT NULL
                             ) > 10 THEN ', ...' ELSE '' END)
                         ELSE
-                            'The missing value is set to null.'
-                    END AS null_values_alignment_status
+                            'The missing value is set to null (Restaurant Data).'
+                    END AS null_values_alignment_status_restaurant
                 FROM data LIMIT 1;
             """,
-            # 13. Ranking and Total Restaurant Ranking Check
-            "ranking_consistency_check": """
+            # 20. Restaurant Name + City + Address Duplication Check
+            "restaurant_location_duplication_check": """
                 SELECT
                     CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'ranking') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'total_restaurants_ranking') THEN
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_name') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_city') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_address') THEN
                             (SELECT
                                 CASE
-                                    WHEN COUNT(CASE WHEN (ranking IS NULL OR ranking = '') AND (total_restaurants_ranking IS NOT NULL AND total_restaurants_ranking != '') THEN 1 END) > 0 THEN
-                                        'Found cases where ranking is null/empty but total_restaurants_ranking is not. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE (ranking IS NULL OR ranking = '') AND (total_restaurants_ranking IS NOT NULL AND total_restaurants_ranking != '') LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN (ranking IS NULL OR ranking = '') AND (total_restaurants_ranking IS NOT NULL AND total_restaurants_ranking != '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                    WHEN COUNT(CASE WHEN (ranking IS NOT NULL AND ranking != '') AND (total_restaurants_ranking IS NULL OR total_restaurants_ranking = '') THEN 1 END) > 0 THEN
-                                        'Found cases where ranking is not null/empty but total_restaurants_ranking is null/empty. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE (ranking IS NOT NULL AND ranking != '') AND (total_restaurants_ranking IS NULL OR total_restaurants_ranking = '') LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN (ranking IS NOT NULL AND ranking != '') AND (total_restaurants_ranking IS NULL OR total_restaurants_ranking = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                    ELSE 'The total_restaurants_ranking and ranking are set correctly.'
+                                    WHEN COUNT(restaurant_name || restaurant_city || restaurant_address) > COUNT(DISTINCT restaurant_name || restaurant_city || restaurant_address) THEN
+                                        'Found duplicate restaurant_name + city + address combinations. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data GROUP BY restaurant_name, restaurant_city, restaurant_address HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(restaurant_name || restaurant_city || restaurant_address) > COUNT(DISTINCT restaurant_name || restaurant_city || restaurant_address) THEN ', ...' ELSE '' END)
+                                    ELSE 'No duplicates found in restaurant_name + city + address.'
                                 END
                             )
-                        WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'ranking') AND
-                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'total_restaurants_ranking')) THEN
-                            'N/A: Missing total_restaurants_ranking field.'
-                        WHEN (NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'ranking') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'total_restaurants_ranking')) THEN
-                            'N/A: Missing ranking field.'
                         ELSE
-                            'N/A: Missing ranking or total_restaurants_ranking fields.'
-                    END AS ranking_consistency_status
+                            'N/A: Missing restaurant_name, restaurant_city, or restaurant_address fields.'
+                    END AS restaurant_location_duplication_status
                 FROM data LIMIT 1;
             """,
-            # 14. Item Coverage Check (A1 and A3 comparison) - Placeholder for multi-file comparison
+            # 21. Boolean Values Check (Restaurant only: is_permanently_closed, restaurant_delivers)
+            "boolean_values_check_restaurant": """
+                SELECT
+                    CASE
+                        WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'is_permanently_closed') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_delivers')) THEN
+                            (SELECT
+                                CASE
+                                    WHEN COUNT(CASE WHEN is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '' THEN 1 END) > 0 OR
+                                         COUNT(CASE WHEN restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '' THEN 1 END) > 0 THEN
+                                        'Found non-boolean values in boolean fields (Restaurant Data). IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
+                                            SELECT lead_id FROM data
+                                            WHERE
+                                                (is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '') OR
+                                                (restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '')
+                                            LIMIT 10
+                                        )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
+                                            (is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '') OR
+                                            (restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '')
+                                        ) > 10 THEN ', ...' ELSE '' END)
+                                    ELSE 'There is no issue in all boolean fields (Restaurant Data).'
+                                END
+                            )
+                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'is_permanently_closed') AND
+                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_delivers') THEN
+                            'N/A: No common boolean fields found (Restaurant Data).'
+                        ELSE
+                            'N/A: Some boolean fields are missing (Restaurant Data).'
+                    END AS boolean_values_status_restaurant
+                FROM data LIMIT 1;
+            """,
+            # 22. Main Cuisine and Cuisine Name Values Check (A1 and A2 comparison)
+            "main_cuisine_cuisine_name_values_check": """
+                SELECT
+                    CASE
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'main_cuisine') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'cuisine_name') THEN
+                            (SELECT
+                                CASE
+                                    WHEN COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) = COUNT(CASE WHEN cuisine_name = '{}' THEN 1 END) THEN
+                                        'The amount of missing main_cuisine and cuisine_name is the same.'
+                                    ELSE
+                                        'The amount of missing main_cuisine (' || COUNT(CASE WHEN main_cuisine IS NULL OR main_cuisine = '' THEN 1 END) || ') and cuisine_name empty objects (' || COUNT(CASE WHEN cuisine_name = '{}' THEN 1 END) || ') are not the same.'
+                                END
+                            FROM data)
+                        ELSE
+                            'N/A: Missing main_cuisine or cuisine_name fields.'
+                    END AS main_cuisine_cuisine_name_values_check
+                FROM data LIMIT 1;
+            """,
+            # 23. Opening Hours Check
+            "opening_hours_check": """
+                SELECT
+                    CASE
+                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'opening_hours') THEN
+                            'N/A: Source has no "opening_hours" field.'
+                        WHEN COUNT(CASE WHEN NOT json_valid(opening_hours) THEN 1 END) > 0 THEN
+                            'Found products with invalid JSON in opening_hours.'
+                        WHEN EXISTS (
+                            SELECT 1
+                            FROM data AS d, json_each(d.opening_hours) AS days_obj
+                            WHERE
+                                json_valid(d.opening_hours) AND
+                                NOT (typeof(days_obj.value) = 'text' AND days_obj.value LIKE '["%"]')
+                        ) THEN
+                            'Found products where a day''s opening hours is not a JSON array.'
+                        WHEN EXISTS (
+                            SELECT 1
+                            FROM data AS d, json_each(d.opening_hours) AS days_obj, json_each(days_obj.value) AS time_slots
+                            WHERE
+                                json_valid(d.opening_hours) AND
+                                typeof(days_obj.value) = 'text' AND days_obj.value LIKE '["%"]' AND
+                                NOT (typeof(time_slots.value) = 'text' AND time_slots.value REGEXP '^[01]?[0-9]|2[0-3]):[0-5][0-9]-([01]?[0-9]|2[0-3]):[0-5][0-9]$')
+                        ) THEN
+                            'Found products with malformed time format in opening_hours. E.g., not HH:MM-HH:MM.'
+                        ELSE
+                            'The opening hours format is set correctly.'
+                    END AS opening_hours_status
+                FROM data LIMIT 1;
+            """,
+            # 14. Item Coverage Check (A1 and A3 comparison)
+            "item_coverage_check": """
+                SELECT
+                    CASE
+                        WHEN COUNT(DISTINCT d.lead_id) - COUNT(DISTINCT md.lead_id) > 0 THEN
+                            (COUNT(DISTINCT d.lead_id) - COUNT(DISTINCT md.lead_id)) || ' unique leads are missing from the A3 file.'
+                        ELSE
+                            'No unique leads are missing from the A3 file.'
+                    END AS item_coverage_status
+                FROM data AS d
+                LEFT JOIN menu_data AS md ON d.lead_id = md.lead_id;
+            """
+        }
+        self.restaurantMenuQueries = {
+            # 7. Data Type Format Check (Menu only)
+            "data_type_format_check_menu": """
+                SELECT
+                    CASE
+                        WHEN EXISTS (
+                            SELECT 1 FROM data
+                            WHERE
+                                (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '')
+                        ) THEN
+                            'Found data type inconsistencies in float or integer fields (Menu Data). IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
+                                SELECT lead_id FROM data
+                                WHERE
+                                    (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '')
+                                LIMIT 10
+                            )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
+                                (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') AND typeof(CAST(item_price AS REAL)) NOT IN ('real', 'integer') AND item_price IS NOT NULL AND item_price != '')
+                            ) > 10 THEN ', ...' ELSE '' END)
+                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_price') THEN
+                            'N/A: No relevant numeric fields found for data type format check (Menu Data).'
+                        ELSE
+                            'The data type for each field is correct (Menu Data).'
+                    END AS data_type_format_status_menu
+                FROM data LIMIT 1;
+            """,
+            # 8. Field Order and Schema Alignment Check (Menu only)
+            "field_order_schema_alignment_check_menu": """
+                WITH ExpectedColumns AS (
+                    SELECT 'lead_id' AS column_name, 1 AS position UNION ALL
+                    SELECT 'currency', 2 AS position UNION ALL
+                    SELECT 'item_description', 3 AS position UNION ALL
+                    SELECT 'item_id', 4 AS position UNION ALL
+                    SELECT 'item_is_promoted', 5 AS position UNION ALL
+                    SELECT 'item_name', 6 AS position UNION ALL
+                    SELECT 'item_price', 7 AS position UNION ALL
+                    SELECT 'menu_category', 8 AS position UNION ALL
+                    SELECT 'menu_item_image_url', 9 AS position UNION ALL
+                    SELECT 'original_price', 10 AS position
+                ),
+                ActualColumns AS (
+                    SELECT name AS column_name, ROW_NUMBER() OVER (ORDER BY cid) AS position
+                    FROM pragma_table_info('data')
+                )
+                SELECT
+                    CASE
+                        WHEN (SELECT COUNT(*) FROM ExpectedColumns) != (SELECT COUNT(*) FROM ActualColumns)
+                        THEN 'Menu schema issue: Missing or extra fields. Expected: ' || (SELECT COUNT(*) FROM ExpectedColumns) || ', Found: ' || (SELECT COUNT(*) FROM ActualColumns)
+                        WHEN COUNT(CASE WHEN e.position != a.position OR e.column_name != a.column_name THEN 1 END) > 0
+                        THEN 'Menu schema issue: Incorrect field order or names.'
+                        ELSE 'The required fields for menu data are ordered and aligned with the spec.'
+                    END AS field_order_status_menu
+                FROM
+                    ActualColumns AS a
+                LEFT JOIN
+                    ExpectedColumns AS e ON a.column_name = e.column_name AND a.position = e.position;
+            """,
+            # 14. Item Coverage Check (A1 and A3 comparison)
             "item_coverage_check": """
                 SELECT 'Item coverage check requires comparison between A1 and A3 files. This cannot be fully performed with a single file.' AS status;
             """,
@@ -396,30 +510,6 @@ class QATemplate:
                         ELSE
                             'N/A: Missing currency field.'
                     END AS currency_code_status
-                FROM data LIMIT 1;
-            """,
-            # 17. URL Condition Check
-            "url_condition_check": """
-                SELECT
-                    CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'crawled_source') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'url') THEN
-                            (SELECT
-                                CASE
-                                    WHEN COUNT(CASE WHEN (crawled_source = 'APP' AND (url IS NOT NULL AND url != '')) OR (crawled_source = 'WEB' AND (url IS NULL OR url = '')) THEN 1 END) > 0 THEN
-                                        'Found products with inconsistent URL based on crawled_source. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE (crawled_source = 'APP' AND (url IS NOT NULL AND url != '')) OR (crawled_source = 'WEB' AND (url IS NULL OR url = '')) LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN (crawled_source = 'APP' AND (url IS NOT NULL AND url != '')) OR (crawled_source = 'WEB' AND (url IS NULL OR url = '')) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                    ELSE 'URL condition is correct.'
-                                END
-                            )
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'crawled_source') AND
-                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'url') THEN
-                            'N/A: Missing url field.'
-                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'crawled_source') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'url') THEN
-                            'N/A: Missing crawled_source field.'
-                        ELSE
-                            'N/A: Missing crawled_source or url fields.'
-                    END AS url_condition_status
                 FROM data LIMIT 1;
             """,
             # 18. Price Field Consistency Check
@@ -459,107 +549,83 @@ class QATemplate:
                     END AS discounted_item_consistency_status
                 FROM data LIMIT 1;
             """,
-            # 20. Restaurant Name + City + Address Duplication Check
-            "restaurant_location_duplication_check": """
+            # 21. Boolean Values Check (Menu only: item_is_promoted)
+            "boolean_values_check_menu": """
                 SELECT
                     CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_name') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_city') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_address') THEN
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_is_promoted') THEN
                             (SELECT
                                 CASE
-                                    WHEN COUNT(restaurant_name || restaurant_city || restaurant_address) > COUNT(DISTINCT restaurant_name || restaurant_city || restaurant_address) THEN
-                                        'Found duplicate restaurant_name + city + address combinations. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data GROUP BY restaurant_name, restaurant_city, restaurant_address HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(restaurant_name || restaurant_city || restaurant_address) > COUNT(DISTINCT restaurant_name || restaurant_city || restaurant_address) THEN ', ...' ELSE '' END)
-                                    ELSE 'No duplicates found in restaurant_name + city + address.'
+                                    WHEN COUNT(CASE WHEN item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '' THEN 1 END) > 0 THEN
+                                        'Found non-boolean values in item_is_promoted. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM data WHERE item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                                    ELSE 'The value of item_is_promoted is either true or false.'
                                 END
                             )
                         ELSE
-                            'N/A: Missing restaurant_name, restaurant_city, or restaurant_address fields.'
-                    END AS restaurant_location_duplication_status
+                            'N/A: Missing item_is_promoted field.'
+                    END AS boolean_values_status_menu
                 FROM data LIMIT 1;
             """,
-            # 21. Boolean Values Check (Common boolean fields: is_permanently_closed, restaurant_delivers, item_is_promoted)
-            "boolean_values_check": """
+            # 12. Null Values Alignment (Menu only)
+            "null_values_alignment_check_menu": """
                 SELECT
                     CASE
-                        WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'is_permanently_closed') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_delivers') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_is_promoted')) THEN
-                            (SELECT
-                                CASE
-                                    WHEN COUNT(CASE WHEN is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '' THEN 1 END) > 0 OR
-                                         COUNT(CASE WHEN restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '' THEN 1 END) > 0 OR
-                                         COUNT(CASE WHEN item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '' THEN 1 END) > 0 THEN
-                                        'Found non-boolean values in boolean fields. IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
-                                            SELECT lead_id FROM data
-                                            WHERE
-                                                (is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '') OR
-                                                (restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '') OR
-                                                (item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '')
-                                            LIMIT 10
-                                        )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
-                                            (is_permanently_closed NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND is_permanently_closed IS NOT NULL AND is_permanently_closed != '') OR
-                                            (restaurant_delivers NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND restaurant_delivers IS NOT NULL AND restaurant_delivers != '') OR
-                                            (item_is_promoted NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) AND item_is_promoted IS NOT NULL AND item_is_promoted != '')
-                                        ) > 10 THEN ', ...' ELSE '' END)
-                                    ELSE 'There is no issue in all boolean fields.'
-                                END
-                            )
-                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'is_permanently_closed') AND
-                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'restaurant_delivers') AND
-                             NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'item_is_promoted') THEN
-                            'N/A: No common boolean fields found.'
-                        ELSE
-                            'N/A: Some boolean fields are missing.'
-                    END AS boolean_values_status
-                FROM data LIMIT 1;
-            """,
-            # 22. Main Cuisine and Cuisine Name Values Check (A1 and A2 comparison) - Placeholder for multi-file comparison
-            "main_cuisine_cuisine_name_values_check": """
-                SELECT 'Main cuisine and cuisine name values check requires comparison between A1 and A2 files. This cannot be fully performed with a single file.' AS status;
-            """,
-            # 23. Opening Hours Check
-            "opening_hours_check": """
-                SELECT
-                    CASE
-                        WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'opening_hours') THEN
-                            'N/A: Source has no "opening_hours" field.'
-                        WHEN COUNT(CASE WHEN NOT json_valid(opening_hours) THEN 1 END) > 0 THEN
-                            'Found products with invalid JSON in opening_hours.'
                         WHEN EXISTS (
-                            SELECT 1
-                            FROM data AS d, json_each(d.opening_hours) AS days_obj
+                            SELECT 1 FROM data
                             WHERE
-                                json_valid(d.opening_hours) AND
-                                NOT (typeof(days_obj.value) = 'text' AND days_obj.value LIKE '["%"]')
+                                (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
+                                (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
+                                (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
+                                (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
+                                (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
+                                (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
+                                (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
+                                (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
+                                (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
                         ) THEN
-                            'Found products where a day''s opening hours is not a JSON array.'
-                        WHEN EXISTS (
-                            SELECT 1
-                            FROM data AS d, json_each(d.opening_hours) AS days_obj, json_each(days_obj.value) AS time_slots
-                            WHERE
-                                json_valid(d.opening_hours) AND
-                                typeof(days_obj.value) = 'text' AND days_obj.value LIKE '["%"]' AND
-                                NOT (typeof(time_slots.value) = 'text' AND time_slots.value REGEXP '^([01]?[0-9]|2[0-3]):[0-5][0-9]-([01]?[0-9]|2[0-3]):[0-5][0-9]$')
-                        ) THEN
-                            'Found products with malformed time format in opening_hours. E.g., not HH:MM-HH:MM.'
+                            'Found fields with empty string or empty object values instead of NULL (Menu Data). IDs: ' || (SELECT GROUP_CONCAT(lead_id, ', ') FROM (
+                                SELECT lead_id FROM data
+                                WHERE
+                                    (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
+                                    (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
+                                    (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
+                                    (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
+                                    (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
+                                    (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
+                                    (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
+                                    (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
+                                    (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
+                                LIMIT 10
+                            )) || (CASE WHEN (SELECT COUNT(*) FROM data WHERE
+                                (currency = '' OR currency = '{}' OR currency IS NULL) AND currency IS NOT NULL OR
+                                (item_description = '' OR item_description = '{}' OR item_description IS NULL) AND item_description IS NOT NULL OR
+                                (item_id = '' OR item_id = '{}' OR item_id IS NULL) AND item_id IS NOT NULL OR
+                                (item_is_promoted = '' OR item_is_promoted = '{}' OR item_is_promoted IS NULL) AND item_is_promoted IS NOT NULL OR
+                                (item_name = '' OR item_name = '{}' OR item_name IS NULL) AND item_name IS NOT NULL OR
+                                (item_price = '' OR item_price = '{}' OR item_price IS NULL) AND item_price IS NOT NULL OR
+                                (menu_category = '' OR menu_category = '{}' OR menu_category IS NULL) AND menu_category IS NOT NULL OR
+                                (menu_item_image_url = '' OR menu_item_image_url = '{}' OR menu_item_image_url IS NULL) AND menu_item_image_url IS NOT NULL OR
+                                (original_price = '' OR original_price = '{}' OR original_price IS NULL) AND original_price IS NOT NULL
+                            ) > 10 THEN ', ...' ELSE '' END)
                         ELSE
-                            'The opening hours format is set correctly.'
-                    END AS opening_hours_status
+                            'The missing value is set to null (Menu Data).'
+                    END AS null_values_alignment_status_menu
                 FROM data LIMIT 1;
             """
-        }
-        self.restaurantCityQueries = {        
-            "select all field name": """
-                SELECT name FROM pragma_table_info('data');
-            """,  
-            
         }
 
     def run_all_checks(self, connection: sqlite3.Connection) -> dict:
         results = {}
         cursor = connection.cursor()
-        for name, query in self.queries.items():
+        for name, query in self.mainHeroQueries.items():
+            cursor.execute(query)
+            results[name] = cursor.fetchone()[0]
+        return results
+
+    def run_menu_checks(self, connection: sqlite3.Connection) -> dict:
+        results = {}
+        cursor = connection.cursor()
+        for name, query in self.restaurantMenuQueries.items():
             cursor.execute(query)
             results[name] = cursor.fetchone()[0]
         return results

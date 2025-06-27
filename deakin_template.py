@@ -257,16 +257,36 @@ class QATemplate:
             "alcohol_consistency_check": """
                 SELECT
                     CASE
-                        WHEN COUNT(CASE WHEN ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 0
-                        THEN 'Found products with "Alcohol Volume Percentage" but missing "Standard Drinks". IDs: ' || (
-                            SELECT GROUP_CONCAT("Product code", ', ')
-                            FROM (
-                                SELECT "Product code" FROM data
-                                WHERE ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
-                                LIMIT 10
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Alcohol Volume Percentage') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks') THEN
+                            (
+                                WITH FilteredData AS (
+                                    SELECT "Product code", Category, "Alcohol Volume Percentage", "Standard Drinks"
+                                    FROM data
+                                    WHERE Category = 'Liquorland' OR Category = 'Beer, Wine & Spirits'
+                                )
+                                SELECT
+                                    CASE
+                                        WHEN COUNT(CASE WHEN ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 0
+                                        THEN 'Found products with "Alcohol Volume Percentage" but missing "Standard Drinks" in specified categories. IDs: ' || (
+                                            SELECT GROUP_CONCAT("Product code", ', ')
+                                            FROM (
+                                                SELECT "Product code" FROM FilteredData
+                                                WHERE ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
+                                                LIMIT 10
+                                            )
+                                        ) || (CASE WHEN (SELECT COUNT(*) FROM FilteredData WHERE ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')) > 10 THEN ', ...' ELSE '' END)
+                                        ELSE 'No issue found in Alcohol fields for specified categories.'
+                                    END
+                                FROM FilteredData
                             )
-                        ) || (CASE WHEN COUNT(CASE WHEN ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        ELSE 'No issue found in Alcohol fields.'
+                        WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
+                             (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Alcohol Volume Percentage') OR
+                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks'))) THEN
+                            'N/A: Missing "Alcohol Volume Percentage" or "Standard Drinks" for categories other than "Liquorland" or "Beer, Wine & Spirits".'
+                        ELSE
+                            'N/A: Missing Category, "Alcohol Volume Percentage", or "Standard Drinks" fields.'
                     END AS alcohol_consistency_status
                 FROM data;
             """,
@@ -299,29 +319,27 @@ class QATemplate:
                 FROM data;
             """,
             "url_condition_check": """
-                SELECT 
-                    CASE 
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'crawled_source') THEN
-                            CASE
-                                WHEN EXISTS (
-                                    SELECT 1 FROM data WHERE (crawled_source = 'WEB' AND (URL IS NULL OR URL = '')) 
-                                    OR (crawled_source = 'APP' AND (URL IS NOT NULL AND URL != ''))
-                                ) 
-                                THEN 'Found products with inconsistent URL based on crawled_source. IDs: ' || (
-                                    SELECT GROUP_CONCAT("Product code", ', ') 
-                                    FROM (
-                                        SELECT "Product code" FROM data 
-                                        WHERE (crawled_source = 'WEB' AND (URL IS NULL OR URL = '')) 
-                                        OR (crawled_source = 'APP' AND (URL IS NOT NULL AND URL != ''))
-                                        LIMIT 10
-                                    )
-                                ) || (CASE WHEN COUNT(CASE WHEN (crawled_source = 'WEB' AND (URL IS NULL OR URL = '')) OR (crawled_source = 'APP' AND (URL IS NOT NULL AND URL != '')) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                ELSE 'URL condition is correct.' 
-                            END
-                        ELSE
-                            'N/A: Source has no "crawled_source" field.'
-                    END AS url_condition_status
-                FROM data;
+                WITH BackslashIssues AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE url LIKE '%\\%'
+                ), MissingUrlIssues AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE URL IS NULL OR URL = ''
+                )
+                SELECT
+                    CASE
+                        WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 AND (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
+                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END) ||
+                            '. Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 THEN
+                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
+                            'Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'URLs are valid and available (no backslashes or missing/empty values).'
+                    END AS url_condition_check
+                FROM data LIMIT 1;
             """,
             "category_count_validation": """
                 SELECT
