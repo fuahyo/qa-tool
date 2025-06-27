@@ -299,8 +299,13 @@ def load_template_sql_global(file_path, project_name, session_key, function_name
     st.session_state[session_key][project_name] = {}
     sql_queries = getattr(template, function_name)
     
+    if callable(sql_queries):
+        queries_to_update = sql_queries()
+    else:
+        queries_to_update = sql_queries
+
     # Update the session_state with the queries
-    for cs_name, cs_sql in sql_queries().items():
+    for cs_name, cs_sql in queries_to_update.items():
     # for cs_name, cs_sql in template.function_name.items():
         st.session_state[session_key][project_name].update({cs_name: cs_sql})
 
