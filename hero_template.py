@@ -11,20 +11,46 @@ class QATemplate:
             """,
             # 2. Lead ID Continuity Check - (Simplified for single file. Full check requires previous file data)
             "lead_id_continuity_check": """
+                WITH OldLeadIds AS (
+                    SELECT DISTINCT lead_id FROM old_data
+                ),
+                NewLeadIds AS (
+                    SELECT DISTINCT lead_id FROM data
+                ),
+                CommonLeadIds AS (
+                    SELECT OL.lead_id
+                    FROM OldLeadIds AS OL
+                    INNER JOIN NewLeadIds AS NL ON OL.lead_id = NL.lead_id
+                )
                 SELECT
+                    'Total lead_ids in old file: ' || (SELECT COUNT(*) FROM OldLeadIds) || ',
+' ||
+                    'Total lead_ids in new file: ' || (SELECT COUNT(*) FROM NewLeadIds) || ',
+' ||
+                    'Common lead_ids: ' || (SELECT COUNT(*) FROM CommonLeadIds) || ',
+' ||
+                    'Continuity Percentage (Old to New): ' ||
                     CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('old_data')) THEN
-                            CASE
-                                WHEN (CAST(COUNT(DISTINCT d.lead_id) AS REAL) * 100.0 / COUNT(DISTINCT od.lead_id)) >= 95.0 THEN
-                                    'Lead ID continuity is maintained (at least 95% of old IDs are present).'
-                                ELSE
-                                    (COUNT(DISTINCT od.lead_id) - COUNT(DISTINCT d.lead_id)) || ' unique leads are missing from the old file.'
-                            END
-                        ELSE
-                            'N/A: Old restaurant data not provided for lead ID continuity check.'
-                    END AS lead_id_continuity_status
-                FROM data AS d
-                LEFT JOIN old_data AS od ON d.lead_id = od.lead_id;
+                        WHEN (SELECT COUNT(*) FROM OldLeadIds) > 0
+                        THEN PRINTF('%.2f', (CAST((SELECT COUNT(*) FROM CommonLeadIds) AS REAL) * 100 / (SELECT COUNT(*) FROM OldLeadIds))) || '%'
+                        ELSE 'N/A'
+                    END || ',
+' ||
+                    'Missing Lead IDs (from old file in new): ' ||
+                    CASE
+                        WHEN (SELECT COUNT(*) FROM OldLeadIds ol LEFT JOIN NewLeadIds nl ON ol.lead_id = nl.lead_id WHERE nl.lead_id IS NULL) > 0
+                        THEN (
+                            SELECT GROUP_CONCAT(sub.lead_id)
+                            FROM (
+                                SELECT ol2.lead_id
+                                FROM OldLeadIds ol2
+                                LEFT JOIN NewLeadIds nl2 ON ol2.lead_id = nl2.lead_id
+                                WHERE nl2.lead_id IS NULL
+                                LIMIT 10
+                            ) AS sub
+                        ) || (CASE WHEN (SELECT COUNT(*) FROM OldLeadIds ol LEFT JOIN NewLeadIds nl ON ol.lead_id = nl.lead_id WHERE nl.lead_id IS NULL) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'None'
+                    END;
             """,
             # 3. Date Format Check
             "date_format_check": """

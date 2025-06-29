@@ -169,7 +169,7 @@ def execute_custom_sql(sql_query, filters, df, menu_df=None, old_df=None):
         conn.close()
 
 
-def run_operations(building_text, df, filters, custom_sql):
+def run_operations(building_text, df, filters, custom_sql, menu_df=None, old_df=None):
     """Find and replace placeholders with computed results."""
     pattern = r'\{([^\{\}]+)\}'
     placeholders = re.findall(pattern, building_text)
@@ -203,6 +203,8 @@ def run_operations(building_text, df, filters, custom_sql):
                         res = execute_custom_sql(sql_query, filters, df, menu_df=st.session_state.hero_menu_data)
                     elif query_name == "lead_id_continuity_check" and st.session_state.selected_project == "Hero" and st.session_state.hero_old_restaurant_data is not None:
                         res = execute_custom_sql(sql_query, filters, df, old_df=st.session_state.hero_old_restaurant_data)
+                    elif query_name == "lead_id_continuity_check" and st.session_state.selected_project == "Wolt" and st.session_state.uploaded_WOLT_old_file_df is not None:
+                        res = execute_custom_sql(sql_query, filters, df, old_df=st.session_state.uploaded_WOLT_old_file_df)
                     else:
                         res = execute_custom_sql(sql_query, filters, df)
                     results[ph] = res
@@ -227,12 +229,7 @@ def run_operations(building_text, df, filters, custom_sql):
                             # Assuming item_coverage_check will be called as a direct 'Custom SQL' for simplicity for now.
                             # If it needs to be inside a template loop and use menu_df, more complex logic is needed.
                             # For now, let's keep it simple: only direct Custom SQL call handles menu_df.
-                            if project_name == "HERO" and query_name == "item_coverage_check" and st.session_state.hero_menu_data is not None:
-                                res = execute_custom_sql(sql_query, filters, df, menu_df=st.session_state.hero_menu_data)
-                            elif project_name == "HERO" and query_name == "lead_id_continuity_check" and st.session_state.hero_old_restaurant_data is not None:
-                                res = execute_custom_sql(sql_query, filters, df, old_df=st.session_state.hero_old_restaurant_data)
-                            else:
-                                res = execute_custom_sql(sql_query, filters, df)
+                            res = execute_custom_sql(sql_query, filters, df, menu_df=menu_df, old_df=old_df)
                             results[ph][query_name] = res
                         except Exception as e:
                             results[ph][query_name] = f"[Error in '{query_name}': {e}]"
@@ -414,6 +411,8 @@ if 'hero_old_restaurant_data' not in st.session_state:
     st.session_state.hero_old_restaurant_data = None
 if 'uploaded_WOLT_file' not in st.session_state:
     st.session_state.uploaded_WOLT_file = None
+if 'uploaded_WOLT_old_file' not in st.session_state: # Add this line
+    st.session_state.uploaded_WOLT_old_file = None # Add this line
     
 
 basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
@@ -526,6 +525,7 @@ if selected != st.session_state.previous_project:
     # Reset Wolt state if leaving Wolt
     if st.session_state.previous_project == "Wolt":
         st.session_state.uploaded_WOLT_file = None
+        st.session_state.uploaded_WOLT_old_file = None
         st.session_state.file_data = None
         st.session_state.filtered_data = None
         st.session_state.selected_columns = []
@@ -694,26 +694,32 @@ elif st.session_state.selected_project == "Other":
         st.sidebar.success("Data loaded successfully!")
 elif st.session_state.selected_project == "Wolt":
     uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
-    if uploaded_file is not None: 
-        if uploaded_file != st.session_state.uploaded_WOLT_file:  # Check if it's a new file
-            st.session_state.uploaded_WOLT_file = uploaded_file  # Update the uploaded file in session state
-            st.session_state.dialog_open = True  # Open the dialog again
-            st.session_state.file_data = None  # Clear previous file data
-            st.session_state.filtered_data = None  # Clear filtered data
-            st.session_state.selected_columns = []  # Reset selected columns
-            st.session_state.filters = []  # Clear any applied filters
-            st.session_state.building_text = ""  # Reset building text
-            st.session_state.summary_output = ""  # Reset summary output
-            st.session_state.additional_summary_output = "" # Reset additional summary output
+    uploaded_old_file = st.sidebar.file_uploader("Upload Old CSV File for Continuity Check", type="csv", key="wolt_old_file_uploader")
 
-        if st.session_state.dialog_open:
+    # Update session state with uploaded file objects
+    if uploaded_file is not None:
+        st.session_state.uploaded_WOLT_file = uploaded_file
+    if uploaded_old_file is not None:
+        st.session_state.uploaded_WOLT_old_file = uploaded_old_file
+
+    # Check if both files are uploaded to enable the proceed button
+    can_proceed = st.session_state.uploaded_WOLT_file is not None and st.session_state.uploaded_WOLT_old_file is not None
+
+    if st.sidebar.button("Proceed with Wolt Data", disabled=not can_proceed):
+        if st.session_state.uploaded_WOLT_file is not None and st.session_state.uploaded_WOLT_old_file is not None:
             try:
-                df = pd.read_csv(uploaded_file)
-                vote(df)  # Call the vote function after uploading the file
+                df = pd.read_csv(st.session_state.uploaded_WOLT_file)
+                st.session_state.uploaded_WOLT_old_file_df = pd.read_csv(st.session_state.uploaded_WOLT_old_file)
+                st.session_state.dialog_open = True # Ensure dialog opens after processing
+                vote(df)
             except Exception as e:
                 st.sidebar.error(f"Error reading CSV: {e}")
         else:
-            st.sidebar.success("Data loaded successfully!")
+            st.sidebar.warning("Please upload both new and old Wolt CSV files.")
+    
+    # Display success message only if data is loaded and dialog is closed
+    if st.session_state.file_data is not None and st.session_state.uploaded_WOLT_old_file_df is not None and not st.session_state.dialog_open:
+        st.sidebar.success("Wolt data loaded successfully!")
 
 
 if st.session_state.selected_columns: 
@@ -798,11 +804,33 @@ if st.session_state.selected_columns:
                         sql_all.update(st.session_state.custom_sql_view) 
                         placeholder = st.empty()
                         placeholder.info("Executing operation...")
-                        summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
-                        if st.session_state.selected_project == "Hero" and st.session_state.hero_menu_data is not None:
-                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.hero_menu_data, st.session_state.filters, sql_additional_check)
+                        
+                        # Pass old_df if available
+                        if st.session_state.selected_project == "Wolt" and st.session_state.uploaded_WOLT_old_file_df is not None:
+                            summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all, old_df=st.session_state.uploaded_WOLT_old_file_df)
+                        elif st.session_state.selected_project == "Hero":
+                            hero_kwargs = {}
+                            if st.session_state.hero_menu_data is not None:
+                                hero_kwargs["menu_df"] = st.session_state.hero_menu_data
+                            if st.session_state.hero_old_restaurant_data is not None:
+                                hero_kwargs["old_df"] = st.session_state.hero_old_restaurant_data
+                            summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all, **hero_kwargs)
+                        else:
+                            summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
+
+                        # For additional summary check, handle menu_df/old_df as well
+                        if st.session_state.selected_project == "Hero":
+                            hero_additional_kwargs = {}
+                            if st.session_state.hero_menu_data is not None:
+                                hero_additional_kwargs["menu_df"] = st.session_state.hero_menu_data
+                            if st.session_state.hero_old_restaurant_data is not None:
+                                hero_additional_kwargs["old_df"] = st.session_state.hero_old_restaurant_data
+                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.hero_menu_data, st.session_state.filters, sql_additional_check, **hero_additional_kwargs)
+                        elif st.session_state.selected_project == "Wolt" and st.session_state.uploaded_WOLT_old_file_df is not None: # Check if old_df is needed for Wolt
+                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check, old_df=st.session_state.uploaded_WOLT_old_file_df)
                         else:
                             additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check)
+                        
                         placeholder.empty()
                         st.success("Done!")
                         st.session_state.summary_output = summary
