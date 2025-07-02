@@ -169,7 +169,7 @@ def execute_custom_sql(sql_query, filters, df, menu_df=None, old_df=None):
         conn.close()
 
 
-def run_operations(building_text, df, filters, custom_sql, menu_df=None, old_df=None):
+def run_operations(building_text, df, filters, custom_sql, menu_df=None, old_df=None, deakin_file_type=None):
     """Find and replace placeholders with computed results."""
     pattern = r'\{([^\{\}]+)\}'
     placeholders = re.findall(pattern, building_text)
@@ -278,7 +278,7 @@ def get_template_operations_list():
     ops.extend(list(template_sql.keys()))
     return ops
 
-def load_template_sql_global(file_path, project_name, session_key, function_name="mainDrbQueries"):
+def load_template_sql_global(file_path, project_name, session_key, function_name="mainDrbQueries", **kwargs):
     # Remove all pre-existing custom SQL
     st.session_state[session_key] = {}
 
@@ -297,7 +297,7 @@ def load_template_sql_global(file_path, project_name, session_key, function_name
     sql_queries = getattr(template, function_name)
     
     if callable(sql_queries):
-        queries_to_update = sql_queries()
+        queries_to_update = sql_queries(**kwargs)
     else:
         queries_to_update = sql_queries
 
@@ -405,6 +405,8 @@ if 'uploaded_HERO_file' not in st.session_state:
     st.session_state.uploaded_HERO_file = None  
 if 'uploaded_DEAKIN_file' not in st.session_state:
     st.session_state.uploaded_DEAKIN_file = None  
+if 'deakin_file_type' not in st.session_state:
+    st.session_state.deakin_file_type = "Without Rank"
 if 'hero_menu_data' not in st.session_state:
     st.session_state.hero_menu_data = None
 if 'hero_old_restaurant_data' not in st.session_state:
@@ -521,6 +523,7 @@ if selected != st.session_state.previous_project:
         st.session_state.additional_summary_output = ""
         st.session_state.deakin_upload_expanded = True
         st.session_state.dialog_open = True
+        st.session_state.deakin_file_type = "Without Rank"
 
     # Reset Wolt state if leaving Wolt
     if st.session_state.previous_project == "Wolt":
@@ -650,6 +653,12 @@ elif st.session_state.selected_project == "Hero":
                     else:
                         st.success(f"Combined {len(df)} records by lead_id")
 elif st.session_state.selected_project == "Deakin":
+    # Add a dropdown for 'with rank' or 'without rank'
+    st.session_state.deakin_file_type = st.sidebar.selectbox(
+        "Select Deakin File Type",
+        options=["Without Rank", "With Rank", "WW"], # Options for the dropdown
+        index=["Without Rank", "With Rank", "WW"].index(st.session_state.deakin_file_type) # Set default
+    )
     # ✅ Define this early so it's always available
     uploaded_file = st.sidebar.file_uploader("Upload CSV File", type="csv")
     # Track the dialog state in session state
@@ -734,7 +743,7 @@ if st.session_state.selected_columns:
         load_template_sql_global("hero_template.py", "HERO", "template_sql_global", "mainHeroQueries")
         load_template_sql_global("hero_template.py", "HERO", "template_sql_additional", "restaurantMenuQueries") 
     elif st.session_state.selected_project == "Deakin":
-        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_global", "mainDeakinQueries")
+        load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_global", "mainDeakinQueries", deakin_file_type=st.session_state.deakin_file_type)
         load_template_sql_global("deakin_template.py", "DEAKIN", "template_sql_additional", "deakinRankQueries") 
     elif st.session_state.selected_project == "Wolt":
         load_template_sql_global("wolt_template.py", "WOLT", "template_sql_global", "mainWoltQueries")
@@ -804,8 +813,6 @@ if st.session_state.selected_columns:
                         sql_all.update(st.session_state.custom_sql_view) 
                         placeholder = st.empty()
                         placeholder.info("Executing operation...")
-                        
-                        # Pass old_df if available
                         if st.session_state.selected_project == "Wolt" and st.session_state.uploaded_WOLT_old_file_df is not None:
                             summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all, old_df=st.session_state.uploaded_WOLT_old_file_df)
                         elif st.session_state.selected_project == "Hero":
@@ -815,6 +822,8 @@ if st.session_state.selected_columns:
                             if st.session_state.hero_old_restaurant_data is not None:
                                 hero_kwargs["old_df"] = st.session_state.hero_old_restaurant_data
                             summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all, **hero_kwargs)
+                        elif st.session_state.selected_project == "Deakin":
+                            summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all, deakin_file_type=st.session_state.deakin_file_type)
                         else:
                             summary = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_all)
 
@@ -828,6 +837,8 @@ if st.session_state.selected_columns:
                             additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.hero_menu_data, st.session_state.filters, sql_additional_check, **hero_additional_kwargs)
                         elif st.session_state.selected_project == "Wolt" and st.session_state.uploaded_WOLT_old_file_df is not None: # Check if old_df is needed for Wolt
                             additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check, old_df=st.session_state.uploaded_WOLT_old_file_df)
+                        elif st.session_state.selected_project == "Deakin":
+                            additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check, deakin_file_type=st.session_state.deakin_file_type)
                         else:
                             additionalSummaryCheck = run_operations(st.session_state.building_text, st.session_state.file_data, st.session_state.filters, sql_additional_check)
                         

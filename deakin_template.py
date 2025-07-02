@@ -2,7 +2,175 @@ import sqlite3
 
 class QATemplate:
     def __init__(self):
-        self.mainDeakinQueries = {
+        self.deakinRankQueries = { 
+            # "page_rank_cat_level_check": """
+            #     SELECT
+            #         CASE
+            #             WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'PageNum') THEN
+            #                 -- Logic for files with rank
+            #                 CASE
+            #                     WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
+            #                     THEN 'Missing page number, rank, or category level. IDs: ' || (
+            #                         SELECT GROUP_CONCAT("Product code", ', ') FROM (
+            #                             SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10
+            #                         )
+            #                     ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+            #                     WHEN EXISTS (
+            #                         SELECT 1
+            #                         FROM data
+            #                         GROUP BY PageNum, "CatLevel", Rank
+            #                         HAVING COUNT(*) > 1
+            #                     )
+            #                     THEN 'Duplicate rank within the same page and category level. IDs: ' || (
+            #                         SELECT GROUP_CONCAT("Product code", ', ') FROM (
+            #                             SELECT "Product code"
+            #                             FROM data
+            #                             GROUP BY PageNum, "CatLevel", Rank
+            #                             HAVING COUNT(*) > 1
+            #                             LIMIT 10
+            #                         )
+            #                     ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+            #                     ELSE 'There is no missing rank and duplicates within the same page and category level.'
+            #                 END
+            #             ELSE
+            #                 'N/A: Source has no PageNum, Rank, and CatLevel field.'
+            #         END AS page_rank_cat_level_status
+            #     FROM data;
+            # """,
+            # "select all name of data": """
+            #     SELECT name FROM pragma_table_info('data');
+            # """,
+            "deakin_actual_table_info": """
+                SELECT name, cid FROM pragma_table_info('data');
+            """
+        }
+
+    def mainDeakinQueries(self, deakin_file_type=None):
+        # Ensure deakin_file_type is a string for .lower() operation
+        deakin_file_type = deakin_file_type if deakin_file_type is not None else "Without Rank"
+
+        # Define expected columns based on deakin_file_type
+        expected_columns_with_rank = [
+            ('Date of data Extraction', 0),
+            ('Brand', 1),
+            ('Product name', 2),
+            ('PageNum', 3),
+            ('Rank', 4),
+            ('CatLevel', 5),
+            ('Category', 6),
+            ('Category2', 7),
+            ('Category3', 8),
+            ('Pack size', 9),
+            ('Serving size', 10),
+            ('Servings per pack', 11),
+            ('Product code', 12),
+            ('Barcode', 13),
+            ('Ingredients', 14),
+            ('Energy per 100g (or 100ml)', 15),
+            ('Protein per 100g (or 100ml)', 16),
+            ('Total fat per 100g (or 100ml)', 17),
+            ('Saturated fat per 100g (or 100ml)', 18),
+            ('Carbohydrate per 100g (or 100ml)', 19),
+            ('Sugars per 100g (or 100ml)', 20),
+            ('Sodium per 100g (or 100ml)', 21),
+            ('Price Type', 22),
+            ('Original Price', 23),
+            ('Price Promoted', 24),
+            ('Price Promoted Price', 25),
+            ('Multi Buy Special', 26),
+            ('Multi Buy Special Details', 27),
+            ('Multi Buy Price', 28),
+            ('Alcohol Volume Percentage', 29),
+            ('Standard Drinks', 30),
+            ('URL', 31)
+        ]
+
+        expected_columns_without_rank = [
+            ('Date of data Extraction', 0),
+            ('Location', 1),
+            ('Brand', 2),
+            ('Product name', 3),
+            ('Category', 4),
+            ('Category2', 5),
+            ('Category3', 6),
+            ('Pack size', 7),
+            ('Serving size', 8),
+            ('Servings per pack', 9),
+            ('Product code', 10),
+            ('Barcode', 11),
+            ('Ingredients', 12),
+            ('Energy per 100g (or 100ml)', 13),
+            ('Protein per 100g (or 100ml)', 14),
+            ('Total fat per 100g (or 100ml)', 15),
+            ('Saturated fat per 100g (or 100ml)', 16),
+            ('Carbohydrate per 100g (or 100ml)', 17),
+            ('Sugars per 100g (or 100ml)', 18),
+            ('Sodium per 100g (or 100ml)', 19),
+            ('available', 20),
+            ('Price Type', 21),
+            ('Original Price', 22),
+            ('Price Promoted', 23),
+            ('Price Promoted Price', 24),
+            ('Multi Buy Special', 25),
+            ('Multi Buy Special Details', 26),
+            ('Multi Buy Price', 27),
+            ('Alcohol Volume Percentage', 28),
+            ('Standard Drinks', 29),
+            ('URL', 30)
+        ]
+
+        expected_columns_ww = [
+            ('Date of data Extraction', 0),
+            ('Location', 1),
+            ('Brand', 2),
+            ('Product name', 3),
+            ('Category', 4),
+            ('Category2', 5),
+            ('Category3', 6),
+            ('Pack size', 7),
+            ('Serving size', 8),
+            ('Servings per pack', 9),
+            ('Product code', 10),
+            ('Barcode', 11),
+            ('Ingredients', 12),
+            ('Energy per 100g (or 100ml)', 13),
+            ('Protein per 100g (or 100ml)', 14),
+            ('Total fat per 100g (or 100ml)', 15),
+            ('Saturated fat per 100g (or 100ml)', 16),
+            ('Carbohydrate per 100g (or 100ml)', 17),
+            ('Sugars per 100g (or 100ml)', 18),
+            ('Sodium per 100g (or 100ml)', 19),
+            ('available', 20),
+            ('Price Type', 21),
+            ('Original Price', 22),
+            ('Price Promoted', 23),
+            ('Price Promoted Price', 24),
+            ('Multi Buy Special', 25),
+            ('Multi Buy Special Details', 26),
+            ('Multi Buy Price', 27),
+            ('Alcohol %', 28), # Changed for WW
+            ('Standard Drinks', 29),
+            ('URL', 30)
+        ]
+
+        # Choose the correct expected columns based on deakin_file_type
+        if deakin_file_type == "With Rank":
+            selected_expected_columns = expected_columns_with_rank
+        elif deakin_file_type == "WW":
+            selected_expected_columns = expected_columns_ww
+        else:
+            selected_expected_columns = expected_columns_without_rank # Default to Without Rank
+
+        # Convert the list of tuples to a UNION ALL string for the CTE
+        expected_columns_union_sql = ' UNION ALL '.join([
+            f"SELECT '{col_name}' AS column_name, {position} AS position"
+            for col_name, position in selected_expected_columns
+        ])
+
+        # Determine the correct alcohol percentage column name based on deakin_file_type
+        alcohol_percentage_col = "Alcohol %" if deakin_file_type == "WW" else "Alcohol Volume Percentage"
+
+        queries = {
             "date_format_check": """
                 SELECT 
                     CASE 
@@ -28,23 +196,6 @@ class QATemplate:
             "total_count_check": """
                 SELECT 'The total count in this new refresh CSV output is ' || COUNT("Product code") || ' products.' AS total_count FROM data;
             """,
-            "location_check": """
-                SELECT CASE 
-                    WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Location') THEN
-                        CASE 
-                            WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 0
-                            THEN 'Found products with incorrect location. IDs: ' || (
-                                SELECT GROUP_CONCAT("Product code", ', ') FROM (
-                                    SELECT "Product code" FROM data WHERE Location NOT IN ('Pagewood, NSW', '2036') LIMIT 10
-                                )
-                            ) || (CASE WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                            ELSE 'The set location used is correct.'
-                        END
-                    ELSE
-                        'N/A: Source has no "Location" field.'
-                END AS location_check 
-                FROM data;
-            """,
             "product_name_null_check": """
                 SELECT 
                     CASE 
@@ -66,131 +217,35 @@ class QATemplate:
                             SELECT GROUP_CONCAT("Product code", ', ') 
                             FROM (SELECT "Product code" FROM data WHERE "Product code" NOT GLOB '*[0-9]*' LIMIT 10)
                         ) || (CASE WHEN COUNT(CASE WHEN "Product code" NOT GLOB '*[0-9]*' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        ELSE 'The "Product code" format is correct (all numeric).' 
+                        ELSE 'The "Product code" format is correct (all numeric).'
                     END AS product_code_numeric_status
                 FROM data;
             """,
-            "field_order_schema_alignment_check": """
-                SELECT 
-                    CASE 
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'PageNum') THEN
-                            -- Logic for "source with rank"
-                            (
-                                SELECT 
-                                    CASE 
-                                        WHEN COUNT(ec.column_name) != (SELECT COUNT(*) FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position FROM pragma_table_info('data')) AS ac) THEN 'There is an issue with the fields and order for "with rank". Missing or extra fields.'
-                                        WHEN COUNT(CASE WHEN ec.position != ac.position THEN 1 END) > 0 THEN 'There is an issue with the fields order for "with rank".'
-                                        ELSE 'The required fields for "with rank" are ordered, aligned with the spec.'
-                                    END
-                                FROM (
-                                    SELECT 'Date of data Extraction' AS column_name, 1 AS position UNION ALL
-                                    SELECT 'Brand', 2 AS position UNION ALL
-                                    SELECT 'Product name', 3 AS position UNION ALL
-                                    SELECT 'PageNum', 4 AS position UNION ALL
-                                    SELECT 'Rank', 5 AS position UNION ALL
-                                    SELECT 'CatLevel', 6 AS position UNION ALL
-                                    SELECT 'Category', 7 AS position UNION ALL
-                                    SELECT 'Category2', 8 AS position UNION ALL
-                                    SELECT 'Category3', 9 AS position UNION ALL
-                                    SELECT 'Pack size', 10 AS position UNION ALL
-                                    SELECT 'Serving size', 11 AS position UNION ALL
-                                    SELECT 'Servings per pack', 12 AS position UNION ALL
-                                    SELECT 'Product code', 13 AS position UNION ALL
-                                    SELECT 'Barcode', 14 AS position UNION ALL
-                                    SELECT 'Ingredients', 15 AS position UNION ALL
-                                    SELECT 'Energy per 100g (or 100ml)', 16 AS position UNION ALL
-                                    SELECT 'Protein per 100g (or 100ml)', 17 AS position UNION ALL
-                                    SELECT 'Total fat per 100g (or 100ml)', 18 AS position UNION ALL
-                                    SELECT 'Saturated fat per 100g (or 100ml)', 19 AS position UNION ALL
-                                    SELECT 'Carbohydrate per 100g (or 100ml)', 20 AS position UNION ALL
-                                    SELECT 'Sugars per 100g (or 100ml)', 21 AS position UNION ALL
-                                    SELECT 'Sodium per 100g (or 100ml)', 22 AS position UNION ALL
-                                    SELECT 'Price Type', 23 AS position UNION ALL
-                                    SELECT 'Original Price', 24 AS position UNION ALL
-                                    SELECT 'Price Promoted', 25 AS position UNION ALL
-                                    SELECT 'Price Promoted Price', 26 AS position UNION ALL
-                                    SELECT 'Multi Buy Special', 27 AS position UNION ALL
-                                    SELECT 'Multi Buy Special Details', 28 AS position UNION ALL
-                                    SELECT 'Multi Buy Price', 29 AS position UNION ALL
-                                    SELECT 'Alcohol Volume Percentage', 30 AS position UNION ALL
-                                    SELECT 'Standard Drinks', 31 AS position UNION ALL
-                                    SELECT 'URL', 32 AS position
-                                ) AS ec
-                                LEFT JOIN (
-                                    SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position 
-                                    FROM pragma_table_info('data')
-                                ) AS ac ON ec.column_name = ac.name
-                                WHERE ac.name IS NULL OR ec.position != ac.position
-                                HAVING COUNT(ec.column_name) != (SELECT COUNT(*) FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position FROM pragma_table_info('data')) AS actual_columns) OR COUNT(CASE WHEN ec.position != ac.position THEN 1 END) > 0
-                            ) 
-                        ELSE
-                            -- Logic for "source without rank"
-                            (
-                                SELECT 
-                                    CASE 
-                                        WHEN COUNT(ec.column_name) != (SELECT COUNT(*) FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position FROM pragma_table_info('data')) AS ac) THEN 'There is an issue with the fields and order for "without rank". Missing or extra fields.'
-                                        WHEN COUNT(CASE WHEN ec.position != ac.position THEN 1 END) > 0 THEN 'There is an issue with the fields order for "without rank".'
-                                        ELSE 'The required fields for "without rank" are ordered, aligned with the spec.'
-                                    END
-                                FROM (
-                                    SELECT 'Date of data Extraction' AS column_name, 1 AS position UNION ALL
-                                    SELECT 'Location', 2 AS position UNION ALL
-                                    SELECT 'Brand', 3 AS position UNION ALL
-                                    SELECT 'Product name', 4 AS position UNION ALL
-                                    SELECT 'Category', 5 AS position UNION ALL
-                                    SELECT 'Category2', 6 AS position UNION ALL
-                                    SELECT 'Category3', 7 AS position UNION ALL
-                                    SELECT 'Pack size', 8 AS position UNION ALL
-                                    SELECT 'Serving size', 9 AS position UNION ALL
-                                    SELECT 'Servings per pack', 10 AS position UNION ALL
-                                    SELECT 'Product code', 11 AS position UNION ALL
-                                    SELECT 'Barcode', 12 AS position UNION ALL
-                                    SELECT 'Ingredients', 13 AS position UNION ALL
-                                    SELECT 'Energy per 100g (or 100ml)', 14 AS position UNION ALL
-                                    SELECT 'Protein per 100g (or 100ml)', 15 AS position UNION ALL
-                                    SELECT 'Total fat per 100g (or 100ml)', 16 AS position UNION ALL
-                                    SELECT 'Saturated fat per 100g (or 100ml)', 17 AS position UNION ALL
-                                    SELECT 'Carbohydrate per 100g (or 100ml)', 18 AS position UNION ALL
-                                    SELECT 'Sugars per 100g (or 100ml)', 19 AS position UNION ALL
-                                    SELECT 'Sodium per 100g (or 100ml)', 20 AS position UNION ALL
-                                    SELECT 'available', 21 AS position UNION ALL
-                                    SELECT 'Price Type', 22 AS position UNION ALL
-                                    SELECT 'Original Price', 23 AS position UNION ALL
-                                    SELECT 'Price Promoted', 24 AS position UNION ALL
-                                    SELECT 'Price Promoted Price', 25 AS position UNION ALL
-                                    SELECT 'Multi Buy Special', 26 AS position UNION ALL
-                                    SELECT 'Multi Buy Special Details', 27 AS position UNION ALL
-                                    SELECT 'Multi Buy Price', 28 AS position UNION ALL
-                                    SELECT 'Alcohol Volume Percentage', 29 AS position UNION ALL
-                                    SELECT 'Standard Drinks', 30 AS position UNION ALL
-                                    SELECT 'URL', 31 AS position
-                                ) AS ec
-                                LEFT JOIN (
-                                    SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position 
-                                    FROM pragma_table_info('data')
-                                ) AS ac ON ec.column_name = ac.name
-                                WHERE ac.name IS NULL OR ec.position != ac.position
-                                HAVING COUNT(ec.column_name) != (SELECT COUNT(*) FROM (SELECT name, ROW_NUMBER() OVER (ORDER BY cid) AS position FROM pragma_table_info('data')) AS actual_columns) OR COUNT(CASE WHEN ec.position != ac.position THEN 1 END) > 0
-                            )
-                        END AS column_check_status
-                FROM data LIMIT 1;
-            """,
-            "available_check": """
-                SELECT 
-                    CASE 
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'available') THEN
-                            CASE 
-                                WHEN COUNT(CASE WHEN available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) THEN 1 END) > 0 
-                                THEN 'Found products with non-boolean values in available. IDs: ' || (
-                                    SELECT GROUP_CONCAT("Product code", ', ') 
-                                    FROM (SELECT "Product code" FROM data WHERE available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) LIMIT 10)
-                                ) || (CASE WHEN COUNT(CASE WHEN available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                ELSE 'The value of available is either true or false.' 
-                            END
-                        ELSE
-                            'N/A: Source has no "available" field.'
-                    END AS available_status
-                FROM data;
+            "field_order_schema_alignment_check": f"""
+                WITH expected_columns AS (
+                    {expected_columns_union_sql}
+                ), actual_columns AS (
+                    SELECT name, cid AS position 
+                    FROM pragma_table_info('data')
+                )
+                SELECT CASE 
+                    WHEN NOT EXISTS (
+                        SELECT 1 FROM expected_columns ec 
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM actual_columns ac 
+                            WHERE ec.column_name = ac.name
+                        )
+                    ) 
+                    THEN CASE WHEN NOT EXISTS (
+                        SELECT 1 FROM expected_columns ec 
+                        JOIN actual_columns ac ON ec.column_name = ac.name 
+                        WHERE ec.position != ac.position
+                    ) 
+                    THEN 'The required fields for "{deakin_file_type.lower()}" are ordered, aligned with the spec.' 
+                    ELSE 'There is an issue with the fields order for "{deakin_file_type.lower()}".' 
+                    END 
+                    ELSE 'There is an issue with the fields and order for "{deakin_file_type.lower()}". Missing or extra fields.' 
+                END AS column_check_status;
             """,
             "price_field_consistency_check": """
                 SELECT 
@@ -209,11 +264,11 @@ class QATemplate:
                     SELECT "Product code"
                     FROM data
                     WHERE
-                        (typeof(CAST(REPLACE("Price Promoted Price", ',', '.') AS REAL)) NOT IN ('real', 'integer') AND "Price Promoted Price" IS NOT NULL AND "Price Promoted Price" != '')
+                        (typeof(CAST(REPLACE("Price Promoted Price", ', ', '.') AS REAL)) NOT IN ('real', 'integer') AND "Price Promoted Price" IS NOT NULL AND "Price Promoted Price" != '')
                         OR
-                        (typeof(CAST(REPLACE("Original Price", ',', '.') AS REAL)) NOT IN ('real', 'integer') AND "Original Price" IS NOT NULL AND "Original Price" != '')
+                        (typeof(CAST(REPLACE("Original Price", ', ', '.') AS REAL)) NOT IN ('real', 'integer') AND "Original Price" IS NOT NULL AND "Original Price" != '')
                         OR
-                        (CAST(REPLACE("Price Promoted Price", ',', '.') AS REAL) > CAST(REPLACE("Original Price", ',', '.') AS REAL) AND CAST(REPLACE("Original Price", ',', '.') AS REAL) IS NOT NULL AND CAST(REPLACE("Original Price", ',', '.') AS REAL) IS NOT NULL)
+                        (CAST(REPLACE("Price Promoted Price", ', ', '.') AS REAL) > CAST(REPLACE("Original Price", ', ', '.') AS REAL) AND CAST(REPLACE("Original Price", ', ', '.') AS REAL) IS NOT NULL AND CAST(REPLACE("Original Price", ', ', '.') AS REAL) IS NOT NULL)
                 )
                 SELECT
                     CASE
@@ -241,7 +296,7 @@ class QATemplate:
                                 LIMIT 10
                             )
                         ) || (CASE WHEN COUNT(CASE WHEN "Multi Buy Special" = 'TRUE' AND ("Multi Buy Special Details" IS NULL OR "Multi Buy Special Details" = '' OR CAST("Multi Buy Price" AS REAL) <= 0) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        WHEN COUNT(CASE WHEN "Multi Buy Special" = 'FALSE' AND ("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Details" != '' OR CAST("Multi Buy Price" AS REAL) > 0) THEN 1 END) > 0
+                        WHEN COUNT(CASE WHEN "Multi Buy Special" = 'FALSE' AND ("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Special Details" != '' OR CAST("Multi Buy Price" AS REAL) > 0) THEN 1 END) > 0
                         THEN 'Found products with "Multi Buy Special" FALSE but with details or valid price. IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ')
                             FROM (
@@ -254,41 +309,41 @@ class QATemplate:
                     END AS multi_buy_consistency_status
                 FROM data;
             """,
-            "alcohol_consistency_check": """
+            "alcohol_consistency_check": f"""
                 SELECT
                     CASE
                         WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Alcohol Volume Percentage') AND
+                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = '{alcohol_percentage_col}') AND
                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks') THEN
                             (
                                 WITH FilteredData AS (
-                                    SELECT "Product code", Category, "Alcohol Volume Percentage", "Standard Drinks"
+                                    SELECT "Product code", Category, "{alcohol_percentage_col}" AS AlcoholPercentage, "Standard Drinks"
                                     FROM data
                                     WHERE Category = 'Liquorland' OR Category = 'Beer, Wine & Spirits'
                                 )
                                 SELECT
                                     CASE
-                                        WHEN COUNT(CASE WHEN ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 0
-                                        THEN 'Found products with "Alcohol Volume Percentage" but missing "Standard Drinks" in specified categories. IDs: ' || (
+                                        WHEN COUNT(CASE WHEN (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 0
+                                        THEN 'Found products with "{alcohol_percentage_col}" but missing "Standard Drinks" in specified categories. IDs: ' || (
                                             SELECT GROUP_CONCAT("Product code", ', ')
                                             FROM (
                                                 SELECT "Product code" FROM FilteredData
-                                                WHERE ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
+                                                WHERE (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
                                                 LIMIT 10
                                             )
-                                        ) || (CASE WHEN (SELECT COUNT(*) FROM FilteredData WHERE ("Alcohol Volume Percentage" IS NOT NULL AND "Alcohol Volume Percentage" != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')) > 10 THEN ', ...' ELSE '' END)
+                                        ) || (CASE WHEN (SELECT COUNT(*) FROM FilteredData WHERE (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')) > 10 THEN ', ...' ELSE '' END)
                                         ELSE 'No issue found in Alcohol fields for specified categories.'
                                     END
                                 FROM FilteredData
                             )
                         WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
-                             (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Alcohol Volume Percentage') OR
+                             (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = '{alcohol_percentage_col}') OR
                               EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks'))) THEN
-                            'N/A: Missing "Alcohol Volume Percentage" or "Standard Drinks" for categories other than "Liquorland" or "Beer, Wine & Spirits".'
+                            'N/A: Missing "{alcohol_percentage_col}" or "Standard Drinks" for categories other than "Liquorland" or "Beer, Wine & Spirits".'
                         ELSE
-                            'N/A: Missing Category, "Alcohol Volume Percentage", or "Standard Drinks" fields.'
+                            'N/A: Missing Category, "{alcohol_percentage_col}", or "Standard Drinks" fields.'
                     END AS alcohol_consistency_status
-                FROM data;
+                FROM data LIMIT 1;
             """,
             "duplication_check": """
                 SELECT
@@ -308,11 +363,11 @@ class QATemplate:
                         WHEN COUNT(URL) > COUNT(DISTINCT URL) 
                         THEN 'Found duplicate URLs. IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ') 
-                            FROM (
+                            FROM ((
                                 SELECT "Product code" FROM data 
                                 WHERE URL IN (SELECT URL FROM data GROUP BY URL HAVING COUNT(*) > 1) 
                                 LIMIT 10
-                            )
+                            ))
                         ) || (CASE WHEN COUNT(URL) > COUNT(DISTINCT URL) THEN ', ...' ELSE '' END)
                         ELSE 'No duplicates found in the URL.' 
                     END AS url_duplication_status
@@ -376,49 +431,69 @@ class QATemplate:
                 FROM data LIMIT 1;
             """
         }
-        self.deakinRankQueries = { 
-            "page_rank_cat_level_check": """
+
+        # Conditionally add rank-related queries if deakin_file_type is 'With Rank'
+        if deakin_file_type == "With Rank":
+            queries["page_rank_cat_level_check"] = """
                 SELECT
                     CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'PageNum') THEN
-                            -- Logic for files with rank
-                            CASE
-                                WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
-                                THEN 'Missing page number, rank, or category level. IDs: ' || (
-                                    SELECT GROUP_CONCAT("Product code", ', ') FROM (
-                                        SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10
-                                    )
-                                ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                WHEN EXISTS (
-                                    SELECT 1
-                                    FROM data
-                                    GROUP BY PageNum, "CatLevel", Rank
-                                    HAVING COUNT(*) > 1
-                                )
-                                THEN 'Duplicate rank within the same page and category level. IDs: ' || (
-                                    SELECT GROUP_CONCAT("Product code", ', ') FROM (
-                                        SELECT "Product code"
-                                        FROM data
-                                        GROUP BY PageNum, "CatLevel", Rank
-                                        HAVING COUNT(*) > 1
-                                        LIMIT 10
-                                    )
-                                ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                ELSE 'There is no missing rank and duplicates within the same page and category level.'
-                            END
-                        ELSE
-                            'N/A: Source has no PageNum, Rank, and CatLevel field.'
+                        WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
+                        THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        WHEN EXISTS (
+                            SELECT 1
+                            FROM data
+                            GROUP BY PageNum, "CatLevel", Rank
+                            HAVING COUNT(*) > 1
+                        )
+                        THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM data GROUP BY PageNum, "CatLevel", Rank HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'There is no missing rank and duplicates within the same page and category level.'
                     END AS page_rank_cat_level_status
                 FROM data;
-            """,          
-            "select all name of data": """
-                SELECT name FROM pragma_table_info('data');
-            """,          
-        }
+            """
+
+
+        if deakin_file_type == "Without Rank":
+            queries["location_check"] = """
+                SELECT CASE 
+                    WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Location') THEN
+                        CASE 
+                            WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 0
+                            THEN 'Found products with incorrect location. IDs: ' || (
+                                SELECT GROUP_CONCAT("Product code", ', ') FROM (
+                                    SELECT "Product code" FROM data WHERE Location NOT IN ('Pagewood, NSW', '2036') LIMIT 10
+                                )
+                            ) || (CASE WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                            ELSE 'The set location used is correct.'
+                        END
+                    ELSE
+                        'N/A: Source has no "Location" field.'
+                END AS location_check 
+                FROM data;
+            """
+            queries["available_check"] = """
+                SELECT 
+                    CASE 
+                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'available') THEN
+                            CASE 
+                                WHEN COUNT(CASE WHEN available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) THEN 1 END) > 0 
+                                THEN 'Found products with non-boolean values in available. IDs: ' || (
+                                    SELECT GROUP_CONCAT("Product code", ', ') 
+                                    FROM (SELECT "Product code" FROM data WHERE available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) LIMIT 10)
+                                ) || (CASE WHEN COUNT(CASE WHEN available NOT IN ('TRUE', 'FALSE', 'True', 'False', 0, 1) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                                ELSE 'The value of available is either true or false.' 
+                            END
+                        ELSE
+                            'N/A: Source has no "available" field.'
+                    END AS available_status
+                FROM data;
+            """
+        return queries
     def run_all_checks(self, connection: sqlite3.Connection) -> dict:
         results = {}
         cursor = connection.cursor()
-        for name, query in self.mainDeakinQueries.items():
+        for name, query in self.mainDeakinQueries(None).items():
             cursor.execute(query)
             results[name] = cursor.fetchone()[0]
-        return results 
+        return results
+    
+    
