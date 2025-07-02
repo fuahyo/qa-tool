@@ -338,7 +338,8 @@ class QATemplate:
                             )
                         WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
                              (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = '{alcohol_percentage_col}') OR
-                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks'))) THEN
+                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks'))) AND
+                             NOT (SELECT GROUP_CONCAT(Category) FROM data WHERE Category NOT IN ('Liquorland', 'Beer, Wine & Spirits')) = '' THEN
                             'N/A: Missing "{alcohol_percentage_col}" or "Standard Drinks" for categories other than "Liquorland" or "Beer, Wine & Spirits".'
                         ELSE
                             'N/A: Missing Category, "{alcohol_percentage_col}", or "Standard Drinks" fields.'
@@ -386,12 +387,12 @@ class QATemplate:
                 SELECT
                     CASE
                         WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 AND (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
-                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END) ||
-                            '. Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with backslash characters in URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM BackslashIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END) ||
+                            '. Found products with missing or empty URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM MissingUrlIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
                         WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 THEN
-                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with backslash characters in URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM BackslashIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END)
                         WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
-                            'Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with missing or empty URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM MissingUrlIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'URLs are valid and available (no backslashes or missing/empty values).'
                     END AS url_condition_check
                 FROM data LIMIT 1;
@@ -438,21 +439,21 @@ class QATemplate:
                 SELECT
                     CASE
                         WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
-                        THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                         WHEN EXISTS (
                             SELECT 1
                             FROM data
                             GROUP BY PageNum, "CatLevel", Rank
                             HAVING COUNT(*) > 1
                         )
-                        THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM data GROUP BY PageNum, "CatLevel", Rank HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data GROUP BY PageNum, "CatLevel", Rank HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'There is no missing rank and duplicates within the same page and category level.'
                     END AS page_rank_cat_level_status
                 FROM data;
             """
 
 
-        if deakin_file_type == "Without Rank":
+        if deakin_file_type == "Without Rank" or deakin_file_type == "WW":
             queries["location_check"] = """
                 SELECT CASE 
                     WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Location') THEN
@@ -492,8 +493,11 @@ class QATemplate:
         results = {}
         cursor = connection.cursor()
         for name, query in self.mainDeakinQueries(None).items():
-            cursor.execute(query)
-            results[name] = cursor.fetchone()[0]
+            try:
+                cursor.execute(query)
+                results[name] = cursor.fetchone()[0]
+            except Exception as e:
+                results[name] = f"Error executing check '{name}': {e}"
         return results
     
     
