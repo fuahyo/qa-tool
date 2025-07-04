@@ -217,7 +217,7 @@ class QATemplate:
                             SELECT GROUP_CONCAT("Product code", ', ') 
                             FROM (SELECT "Product code" FROM data WHERE "Product code" NOT GLOB '*[0-9]*' LIMIT 10)
                         ) || (CASE WHEN COUNT(CASE WHEN "Product code" NOT GLOB '*[0-9]*' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        ELSE 'The "Product code" format is correct (all numeric).'
+                        ELSE 'The "Product code" format is correct (all numeric).' 
                     END AS product_code_numeric_status
                 FROM data;
             """,
@@ -226,7 +226,7 @@ class QATemplate:
                     {expected_columns_union_sql}
                 ), actual_columns AS (
                     SELECT name, cid AS position 
-                    FROM pragma_table_info('data')
+                                    FROM pragma_table_info('data')
                 )
                 SELECT CASE 
                     WHEN NOT EXISTS (
@@ -437,15 +437,15 @@ class QATemplate:
         if deakin_file_type == "With Rank":
             queries["page_rank_cat_level_check"] = """
                 SELECT
-                    CASE
-                        WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
+                            CASE
+                                WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
                         THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        WHEN EXISTS (
-                            SELECT 1
-                            FROM data
-                            GROUP BY PageNum, "CatLevel", Rank
-                            HAVING COUNT(*) > 1
-                        )
+                                WHEN EXISTS (
+                                    SELECT 1
+                                    FROM data
+                                    GROUP BY PageNum, "CatLevel", Rank
+                                    HAVING COUNT(*) > 1
+                                )
                         THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data GROUP BY PageNum, "CatLevel", Rank HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'There is no missing rank and duplicates within the same page and category level.'
                     END AS page_rank_cat_level_status
@@ -460,9 +460,9 @@ class QATemplate:
                         CASE 
                             WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 0
                             THEN 'Found products with incorrect location. IDs: ' || (
-                                SELECT GROUP_CONCAT("Product code", ', ') FROM (
+                                    SELECT GROUP_CONCAT("Product code", ', ') FROM (
                                     SELECT "Product code" FROM data WHERE Location NOT IN ('Pagewood, NSW', '2036') LIMIT 10
-                                )
+                                    )
                             ) || (CASE WHEN COUNT(CASE WHEN Location NOT IN ('Pagewood, NSW', '2036') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                             ELSE 'The set location used is correct.'
                         END
@@ -494,10 +494,10 @@ class QATemplate:
         cursor = connection.cursor()
         for name, query in self.mainDeakinQueries(None).items():
             try:
-                cursor.execute(query)
-                results[name] = cursor.fetchone()[0]
+            cursor.execute(query)
+            results[name] = cursor.fetchone()[0]
             except Exception as e:
                 results[name] = f"Error executing check '{name}': {e}"
-        return results
+        return results 
     
     

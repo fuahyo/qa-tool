@@ -300,7 +300,7 @@ def load_template_sql_global(file_path, project_name, session_key, function_name
         queries_to_update = sql_queries(**kwargs)
     else:
         queries_to_update = sql_queries
-
+    
     # Update the session_state with the queries
     for cs_name, cs_sql in queries_to_update.items():
     # for cs_name, cs_sql in template.function_name.items():
