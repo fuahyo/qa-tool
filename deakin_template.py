@@ -494,8 +494,8 @@ class QATemplate:
         cursor = connection.cursor()
         for name, query in self.mainDeakinQueries(None).items():
             try:
-            cursor.execute(query)
-            results[name] = cursor.fetchone()[0]
+                cursor.execute(query)
+                results[name] = cursor.fetchone()[0]
             except Exception as e:
                 results[name] = f"Error executing check '{name}': {e}"
         return results 
