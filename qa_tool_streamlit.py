@@ -425,7 +425,7 @@ AUTO_LOAD_ENABLED = False
 ##########################
 st.set_page_config(
     page_title="Internal QA Tool (Streamlit Version)",  # Title of the app
-    page_icon=":shark:",                                   # Icon to display in the browser tab
+    page_icon=":clipboard:",                                   # Icon to display in the browser tab
     layout="wide"                                         # Use 'wide' layout
 )
 

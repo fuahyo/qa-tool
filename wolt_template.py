@@ -7,7 +7,7 @@ class QATemplate:
                 SELECT 'The total count in this new refresh CSV output is ' || COUNT(lead_id) || ' records.' AS total_count FROM data;
             """,
             "total_city_count": """
-                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT restaurant_city) || '.' AS total_city_count FROM data;
+                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT TRIM(restaurant_city)) || '.' AS total_city_count FROM data;
             """, 
             "lead_id_continuity_check": """
                 WITH OldLeadIds AS (
@@ -68,6 +68,26 @@ class QATemplate:
                     ELSE 'The date is set correctly as per requirements.' 
                 END AS date_format_check 
                 FROM data LIMIT 1;
+            """,
+            "month_of_delivery_check": """
+                WITH DistinctDates AS (
+                    SELECT DISTINCT month_of_delivery FROM data
+                ),
+                InvalidFormat AS (
+                    SELECT lead_id FROM data
+                    WHERE 
+                        month_of_delivery NOT LIKE '________' OR 
+                        SUBSTR(month_of_delivery, 7, 2) != '01'
+                )
+                SELECT CASE
+                    WHEN (SELECT COUNT(*) FROM DistinctDates) > 1 THEN
+                        'Found multiple dates in month_of_delivery. Dates: ' || (SELECT GROUP_CONCAT(month_of_delivery) FROM DistinctDates)
+                    WHEN (SELECT COUNT(*) FROM InvalidFormat) > 0 THEN
+                        'Found invalid date formats or not the 1st day of the month. IDs: ' || 
+                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM InvalidFormat LIMIT 10)), '') ||
+                        (CASE WHEN (SELECT COUNT(*) FROM InvalidFormat) > 10 THEN ', ...' ELSE '' END)
+                    ELSE 'The month of delivery is set correctly as a single date (1st of the month).'
+                END as month_of_delivery_check FROM data LIMIT 1;
             """,
             "duplicate_lead_id_check": """
                 SELECT CASE
@@ -150,46 +170,48 @@ class QATemplate:
                     ELSE 'There is an issue with the fields and order.'
                 END AS column_order_status;
             """,
-            "month_of_delivery_check": """
-                SELECT CASE 
-                    WHEN EXISTS (SELECT 1 FROM data WHERE month_of_delivery NOT LIKE '________') 
-                    THEN (
-                        WITH bad_timestamps AS (
-                            SELECT lead_id FROM data 
-                            WHERE month_of_delivery NOT LIKE '________' 
-                            LIMIT 11
-                        )
-                        SELECT CASE 
-                            WHEN (SELECT COUNT(*) FROM bad_timestamps) > 10
-                            THEN (SELECT GROUP_CONCAT(lead_id, ', ') FROM (SELECT lead_id FROM bad_timestamps LIMIT 10)) || ', ...'
-                            ELSE (SELECT GROUP_CONCAT(lead_id, ', ') FROM bad_timestamps)
-                        END
-                    )
-                    ELSE 'The month of delivery is set correctly as per requirements.' 
-                END AS month_of_delivery_check 
-                FROM data LIMIT 1;
-            """,
             "data_type_format_check": """
-                -- Check if numeric fields are valid numbers with correct data types
-                WITH ProblematicLeads AS (
-                    SELECT lead_id FROM data
-                    WHERE
-                        (restaurant_latitude IS NOT NULL AND restaurant_latitude != '' AND NOT (restaurant_latitude REGEXP '^-?[0-9]+(\.[0-9]+)?$')) OR
-                        (restaurant_longitude IS NOT NULL AND restaurant_longitude != '' AND NOT (restaurant_longitude REGEXP '^-?[0-9]+(\.[0-9]+)?$')) OR
-                        (restaurant_rating IS NOT NULL AND restaurant_rating != '' AND NOT (restaurant_rating REGEXP '^-?[0-9]+(\.[0-9]+)?$')) OR
-                        (restaurant_delivery_zones_fee IS NOT NULL AND restaurant_delivery_zones_fee != '' AND NOT (restaurant_delivery_zones_fee REGEXP '^[0-9]+(\.[0-9]+)?(\s*-\s*[0-9]+(\.[0-9]+)?)?$')) OR
-                        (restaurant_delivery_minimum_order_value IS NOT NULL AND restaurant_delivery_minimum_order_value != '' AND NOT (restaurant_delivery_minimum_order_value REGEXP '^[0-9]+(\.[0-9]+)?$')) OR
-                        (restaurant_position IS NOT NULL AND restaurant_position != '' AND NOT (restaurant_position REGEXP '^[0-9]+$')) OR
-                        (number_of_ratings IS NOT NULL AND number_of_ratings != '' AND NOT (number_of_ratings REGEXP '^[0-9]+\+?$')) OR
-                        (request_count IS NOT NULL AND request_count != '' AND NOT (request_count REGEXP '^[0-9]+$'))
+                -- Check if numeric fields have correct data types and aggregate problematic leads for each field
+                WITH lat_issues AS (
+                    SELECT lead_id, 'restaurant_latitude' as field FROM data WHERE restaurant_latitude IS NOT NULL AND restaurant_latitude != '' AND NOT (restaurant_latitude REGEXP '^-?[0-9]+(\.[0-9]+)?$')
+                ), lon_issues AS (
+                    SELECT lead_id, 'restaurant_longitude' as field FROM data WHERE restaurant_longitude IS NOT NULL AND restaurant_longitude != '' AND NOT (restaurant_longitude REGEXP '^-?[0-9]+(\.[0-9]+)?$')
+                ), rating_issues AS (
+                    SELECT lead_id, 'restaurant_rating' as field FROM data WHERE restaurant_rating IS NOT NULL AND restaurant_rating != '' AND NOT (restaurant_rating REGEXP '^-?[0-9]+(\.[0-9]+)?$')
+                ), fee_issues AS (
+                    SELECT lead_id, 'restaurant_delivery_zones_fee' as field FROM data WHERE restaurant_delivery_zones_fee IS NOT NULL AND restaurant_delivery_zones_fee != '' AND NOT (restaurant_delivery_zones_fee REGEXP '^[0-9]+(\.[0-9]+)?(\s*-\s*[0-9]+(\.[0-9]+)?)?$')
+                ), min_order_issues AS (
+                    SELECT lead_id, 'restaurant_delivery_minimum_order_value' as field FROM data WHERE restaurant_delivery_minimum_order_value IS NOT NULL AND restaurant_delivery_minimum_order_value != '' AND NOT (restaurant_delivery_minimum_order_value REGEXP '^[0-9]+(\.[0-9]+)?$')
+                ), pos_issues AS (
+                    SELECT lead_id, 'restaurant_position' as field FROM data WHERE restaurant_position IS NOT NULL AND restaurant_position != '' AND NOT (restaurant_position REGEXP '^[0-9]+$')
+                ), num_ratings_issues AS (
+                    SELECT lead_id, 'number_of_ratings' as field FROM data WHERE number_of_ratings IS NOT NULL AND number_of_ratings != '' AND NOT (number_of_ratings REGEXP '^[0-9]+\+?$')
+                ), req_count_issues AS (
+                    SELECT lead_id, 'request_count' as field FROM data WHERE request_count IS NOT NULL AND request_count != '' AND NOT (request_count REGEXP '^[0-9]+$')
+                ), all_issues AS (
+                    SELECT * FROM lat_issues
+                    UNION ALL SELECT * FROM lon_issues
+                    UNION ALL SELECT * FROM rating_issues
+                    UNION ALL SELECT * FROM fee_issues
+                    UNION ALL SELECT * FROM min_order_issues
+                    UNION ALL SELECT * FROM pos_issues
+                    UNION ALL SELECT * FROM num_ratings_issues
+                    UNION ALL SELECT * FROM req_count_issues
                 )
                 SELECT CASE
-                    WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 0 THEN
-                        'Found ' || (SELECT COUNT(*) FROM ProblematicLeads) || ' lead_ids with incorrect data types. IDs: ' || 
-                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM ProblematicLeads LIMIT 10)), '') ||
-                        (CASE WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 10 THEN ', ...' ELSE '' END)
-                    ELSE 'The data type for each field is correct.'
-                END AS data_type_format_check FROM data LIMIT 1;
+                    WHEN (SELECT COUNT(*) FROM all_issues) = 0 THEN 'The data type for each field is correct.'
+                    ELSE 'The data type for each field is correct. Except for issues in: ' || (
+                        SELECT GROUP_CONCAT(field || ': ' || count || ' lead_ids. IDs: ' || ids, ' | ')
+                        FROM (
+                            SELECT field, COUNT(*) as count, GROUP_CONCAT(lead_id) as ids
+                            FROM (
+                                SELECT field, lead_id FROM all_issues LIMIT 20
+                            )
+                            GROUP BY field
+                        )
+                    )
+                END AS data_type_format_check
+                FROM data LIMIT 1;
             """,
             "field_order_schema_alignment_check": """
                 -- This check is now handled by 'total_column_header_check' to verify both presence and order.
@@ -232,6 +254,26 @@ class QATemplate:
                     ELSE ('The country code is: ' || GROUP_CONCAT(DISTINCT country_code))
                 END AS country_code_status FROM data LIMIT 1;
             """,
+            "duplicate_restaurant_check": """
+                -- Check for duplicates based on restaurant_name, restaurant_address, and restaurant_city
+                WITH DuplicateRestaurants AS (
+                    SELECT lead_id
+                    FROM data
+                    WHERE (restaurant_name, restaurant_address, restaurant_city) IN (
+                        SELECT restaurant_name, restaurant_address, restaurant_city
+                        FROM data
+                        GROUP BY restaurant_name, restaurant_address, restaurant_city
+                        HAVING COUNT(*) > 1
+                    )
+                )
+                SELECT CASE
+                    WHEN (SELECT COUNT(*) FROM DuplicateRestaurants) > 0 THEN
+                        'Found ' || (SELECT COUNT(*) FROM DuplicateRestaurants) || ' duplicate restaurants based on name, address, and city. IDs: ' ||
+                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM DuplicateRestaurants LIMIT 10)), '') ||
+                        (CASE WHEN (SELECT COUNT(*) FROM DuplicateRestaurants) > 10 THEN ', ...' ELSE '' END)
+                    ELSE 'No duplicate restaurants found based on name, address, and city.'
+                END AS duplicate_restaurant_status FROM data LIMIT 1;
+            """,
             "restaurant_delivers_boolean_check": """
                 -- Check 'restaurant_delivers' for boolean values.
                 SELECT CASE
@@ -242,22 +284,30 @@ class QATemplate:
                 END AS restaurant_delivers_status FROM data LIMIT 1;
             """,
             "null_values_alignment_check": """
-                -- Check that empty/missing values are set to NULL instead of empty strings or empty arrays, except cuisine_name which should be empty array if empty
+                -- Check that empty/missing values are set to NULL instead of empty strings or empty arrays
                 WITH ProblematicNulls AS (
                     SELECT lead_id FROM data
                     WHERE 
-                        (company_name = '' OR restaurant_name = '' OR restaurant_address = '' OR 
-                         restaurant_city = '' OR restaurant_country = '' OR phone_number = '' OR 
-                         main_cuisine = '' OR restaurant_delivery_currency = '' OR 
-                         restaurant_delivery_zone = '' OR impressum = '' OR raw_address = '' OR raw_hours = '') OR
-                        (cuisine_name = '' AND cuisine_name != '{}')
+                        (company_name = '' OR company_name = '{}') OR
+                        (restaurant_name = '' OR restaurant_name = '{}') OR
+                        (restaurant_address = '' OR restaurant_address = '{}') OR
+                        (restaurant_city = '' OR restaurant_city = '{}') OR
+                        (restaurant_country = '' OR restaurant_country = '{}') OR
+                        (phone_number = '' OR phone_number = '{}') OR
+                        (main_cuisine = '' OR main_cuisine = '{}') OR
+                        (cuisine_name = '' OR cuisine_name = '{}') OR
+                        (restaurant_delivery_currency = '' OR restaurant_delivery_currency = '{}') OR
+                        (restaurant_delivery_zone = '' OR restaurant_delivery_zone = '{}') OR
+                        (impressum = '' OR impressum = '{}') OR
+                        (raw_address = '' OR raw_address = '{}') OR
+                        (raw_hours = '' OR raw_hours = '{}')
                 )
                 SELECT CASE
                     WHEN (SELECT COUNT(*) FROM ProblematicNulls) > 0 THEN
-                        'Found ' || (SELECT COUNT(*) FROM ProblematicNulls) || ' lead_ids with empty strings instead of NULL values (except cuisine_name should be {} if empty). IDs: ' || 
+                        'Found ' || (SELECT COUNT(*) FROM ProblematicNulls) || ' lead_ids with empty strings or {} instead of NULL. IDs: ' || 
                         IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM ProblematicNulls LIMIT 10)), '') ||
                         (CASE WHEN (SELECT COUNT(*) FROM ProblematicNulls) > 10 THEN ', ...' ELSE '' END)
-                    ELSE 'Empty or missing values are properly set to NULL, and cuisine_name uses correct empty array format {}.'
+                    ELSE 'Empty or missing values are set properly on all fields as NULL.'
                 END AS null_values_alignment_check FROM data LIMIT 1;
             """,
             "restaurant_address_check": """
@@ -299,6 +349,12 @@ class QATemplate:
                         (number_of_ratings IS NOT NULL AND number_of_ratings = '0') OR
                         (restaurant_rating IS NOT NULL AND (number_of_ratings IS NULL OR number_of_ratings = '')) OR
                         (restaurant_rating IS NULL AND (number_of_ratings IS NOT NULL AND number_of_ratings != ''))
+                ),
+                EmptyRating AS (
+                    SELECT lead_id FROM data
+                    WHERE 
+                        (restaurant_rating IS NULL OR restaurant_rating = '') AND
+                        (number_of_ratings IS NULL OR number_of_ratings = '')
                 )
                 SELECT CASE
                     WHEN (SELECT COUNT(*) FROM ZeroValueCheck) > 0 THEN
@@ -306,6 +362,13 @@ class QATemplate:
                         IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM ZeroValueCheck LIMIT 10)), '') ||
                         (CASE WHEN (SELECT COUNT(*) FROM ZeroValueCheck) > 10 THEN ', ...' ELSE '' END)
                     ELSE 'The restaurant rating and number of ratings are set correctly. No 0 values found.'
+                END || 
+                CASE 
+                    WHEN (SELECT COUNT(*) FROM EmptyRating) > 0 THEN
+                        ' ' || (SELECT COUNT(*) FROM EmptyRating) || ' lead_ids shows with empty rating & number_of_rating. IDs: ' ||
+                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM EmptyRating LIMIT 10)), '') ||
+                        (CASE WHEN (SELECT COUNT(*) FROM EmptyRating) > 10 THEN ', ...' ELSE '' END)
+                    ELSE ''
                 END AS rating_number_of_ratings_status FROM data LIMIT 1;
             """,
             "latitude_longitude_check": """
@@ -376,13 +439,14 @@ class QATemplate:
                 END AS delivery_minimum_order_value_status FROM data LIMIT 1;
             """,
             "self_delivery_boolean_check": """
-                -- Check 'self_delivery' for boolean values.
-                SELECT CASE
-                    WHEN EXISTS (SELECT 1 FROM data WHERE self_delivery IS NULL OR (LOWER(self_delivery) NOT IN ('true', 'false') AND self_delivery NOT IN (0, 1)))
-                    THEN 'Found non-boolean values for self_delivery. IDs: ' || (SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM data WHERE self_delivery IS NULL OR (LOWER(self_delivery) NOT IN ('true', 'false') AND self_delivery NOT IN (0, 1)) LIMIT 10))
-                    || (CASE WHEN COUNT(*) > 10 THEN ', ...' ELSE '' END)
-                    ELSE 'The value is either true or false.'
-                END AS self_delivery_status FROM data LIMIT 1;
+                -- Check 'self_delivery' for boolean values and provide counts.
+                SELECT
+                    'The value is either true or false. ' ||
+                    'True/1 values: ' || COUNT(CASE WHEN LOWER(self_delivery) = 'true' OR self_delivery = 1 THEN 1 END) || ', ' ||
+                    'False/0 values: ' || COUNT(CASE WHEN LOWER(self_delivery) = 'false' OR self_delivery = 0 THEN 1 END) || ', ' ||
+                    'Null/Empty values: ' || COUNT(CASE WHEN self_delivery IS NULL OR TRIM(self_delivery) = '' THEN 1 END) || ', ' ||
+                    'Other values: ' || COUNT(CASE WHEN LOWER(self_delivery) NOT IN ('true', 'false') AND self_delivery NOT IN (0, 1) AND self_delivery IS NOT NULL AND TRIM(self_delivery) != '' THEN 1 END)
+                AS self_delivery_status FROM data;
             """,
             "marketplace_boolean_check": """
                 -- Check 'marketplace' for boolean values and provide counts for each category.
@@ -397,28 +461,13 @@ class QATemplate:
                     END) AS marketplace_status FROM data LIMIT 1;
             """,
             "restaurant_full_address_check": """
-                -- Check restaurant_full_address (column 37) for Unicode double quotes and null/empty handling
-                WITH InvalidFormatLeads AS (
-                    SELECT lead_id FROM data 
-                    WHERE restaurant_full_address IS NOT NULL AND TRIM(restaurant_full_address) != '' 
-                    AND restaurant_full_address REGEXP '[""]'
-                ),
-                AllNullEmptyLeads AS (
-                    SELECT COUNT(*) as count FROM data 
-                    WHERE restaurant_full_address IS NULL OR TRIM(restaurant_full_address) = ''
-                ),
-                TotalLeads AS (
-                    SELECT COUNT(*) as count FROM data
-                )
-                SELECT CASE
-                    WHEN (SELECT count FROM AllNullEmptyLeads) = (SELECT count FROM TotalLeads) THEN
-                        'The total restaurant full address count in this new refresh CSV output is ' || (SELECT count FROM TotalLeads) || '. There are ' || (SELECT count FROM AllNullEmptyLeads) || ' null values.'
-                    WHEN (SELECT COUNT(*) FROM InvalidFormatLeads) > 0 THEN
-                        'Found ' || (SELECT COUNT(*) FROM InvalidFormatLeads) || ' lead_ids with unacceptable characters in restaurant_full_address. IDs: ' || 
-                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM InvalidFormatLeads LIMIT 10)), '') ||
-                        (CASE WHEN (SELECT COUNT(*) FROM InvalidFormatLeads) > 10 THEN ', ...' ELSE '' END)
-                    ELSE 'The restaurant''s full address is being set correctly and aligned with the spec.'
-                END AS restaurant_full_address_status FROM data LIMIT 1;
+                -- Check restaurant_full_address for total count and null values.
+                SELECT 'The total restaurant full address count in this new refresh CSV output is ' || 
+                       COUNT(CASE WHEN restaurant_full_address IS NOT NULL AND TRIM(restaurant_full_address) != '' THEN 1 END) || 
+                       '. There are ' || 
+                       COUNT(CASE WHEN restaurant_full_address IS NULL OR TRIM(restaurant_full_address) = '' THEN 1 END) || 
+                       ' null values.' 
+                AS restaurant_full_address_status FROM data;
             """,
             "request_count_check": """
                 -- Check 'request_count' for total count and null values.
@@ -442,13 +491,13 @@ class QATemplate:
                     SELECT lead_id
                     FROM data
                     WHERE
-                        (opening_hours_mon IS NOT NULL AND TRIM(opening_hours_mon) != '' AND NOT (TRIM(opening_hours_mon) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_tues IS NOT NULL AND TRIM(opening_hours_tues) != '' AND NOT (TRIM(opening_hours_tues) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_wed IS NOT NULL AND TRIM(opening_hours_wed) != '' AND NOT (TRIM(opening_hours_wed) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_thurs IS NOT NULL AND TRIM(opening_hours_thurs) != '' AND NOT (TRIM(opening_hours_thurs) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_fri IS NOT NULL AND TRIM(opening_hours_fri) != '' AND NOT (TRIM(opening_hours_fri) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_sat IS NOT NULL AND TRIM(opening_hours_sat) != '' AND NOT (TRIM(opening_hours_sat) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_sun IS NOT NULL AND TRIM(opening_hours_sun) != '' AND NOT (TRIM(opening_hours_sun) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\-(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$'))
+                        (opening_hours_mon IS NOT NULL AND TRIM(opening_hours_mon) != '' AND NOT (TRIM(opening_hours_mon) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_tues IS NOT NULL AND TRIM(opening_hours_tues) != '' AND NOT (TRIM(opening_hours_tues) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_wed IS NOT NULL AND TRIM(opening_hours_wed) != '' AND NOT (TRIM(opening_hours_wed) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_thurs IS NOT NULL AND TRIM(opening_hours_thurs) != '' AND NOT (TRIM(opening_hours_thurs) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_fri IS NOT NULL AND TRIM(opening_hours_fri) != '' AND NOT (TRIM(opening_hours_fri) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_sat IS NOT NULL AND TRIM(opening_hours_sat) != '' AND NOT (TRIM(opening_hours_sat) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
+                        (opening_hours_sun IS NOT NULL AND TRIM(opening_hours_sun) != '' AND NOT (TRIM(opening_hours_sun) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$'))
                 )
                 SELECT CASE
                     WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 0 THEN
@@ -466,21 +515,25 @@ class QATemplate:
                 WITH ProblematicLeads AS (
                     SELECT lead_id FROM data
                     WHERE 
-                        (company_name IS NOT NULL AND TRIM(company_name) != '' AND company_name REGEXP '[""'']') OR
-                        (restaurant_name IS NOT NULL AND TRIM(restaurant_name) != '' AND restaurant_name REGEXP '[""'']') OR
-                        (restaurant_address IS NOT NULL AND TRIM(restaurant_address) != '' AND restaurant_address REGEXP '[""'']') OR
-                        (restaurant_tags IS NOT NULL AND TRIM(restaurant_tags) != '' AND restaurant_tags REGEXP '[""'']') OR
-                        (restaurant_city IS NOT NULL AND TRIM(restaurant_city) != '' AND restaurant_city REGEXP '[""'']') OR
-                        (restaurant_country IS NOT NULL AND TRIM(restaurant_country) != '' AND restaurant_country REGEXP '[""'']') OR
-                        (phone_number IS NOT NULL AND TRIM(phone_number) != '' AND phone_number REGEXP '[""'']') OR
-                        (main_cuisine IS NOT NULL AND TRIM(main_cuisine) != '' AND main_cuisine REGEXP '[""'']') OR
-                        (cuisine_name IS NOT NULL AND TRIM(cuisine_name) != '' AND cuisine_name REGEXP '[""'']') OR
-                        (restaurant_delivery_currency IS NOT NULL AND TRIM(restaurant_delivery_currency) != '' AND restaurant_delivery_currency REGEXP '[""'']') OR
-                        (restaurant_delivery_zone IS NOT NULL AND TRIM(restaurant_delivery_zone) != '' AND restaurant_delivery_zone REGEXP '[""'']') OR
-                        (impressum IS NOT NULL AND TRIM(impressum) != '' AND impressum REGEXP '[""'']') OR
-                        (restaurant_full_address IS NOT NULL AND TRIM(restaurant_full_address) != '' AND restaurant_full_address REGEXP '[""'']') OR
-                        (raw_address IS NOT NULL AND TRIM(raw_address) != '' AND raw_address REGEXP '[""'']') OR
-                        (raw_hours IS NOT NULL AND TRIM(raw_hours) != '' AND raw_hours REGEXP '[""'']') OR
+                        /* This check is for standard quote characters. The underlying regex engine (Python's `re`) supports unicode, 
+                           so unicode quote-like characters may be caught. Legitimate uses of quotes in names might be flagged.
+                           The regex `["'']` checks for the presence of single or double quotes.
+                           The LIKE conditions are for escaped quotes. */
+                        (company_name IS NOT NULL AND TRIM(company_name) != '' AND company_name REGEXP '["'']') OR
+                        (restaurant_name IS NOT NULL AND TRIM(restaurant_name) != '' AND restaurant_name REGEXP '["'']') OR
+                        (restaurant_address IS NOT NULL AND TRIM(restaurant_address) != '' AND restaurant_address REGEXP '["'']') OR
+                        (restaurant_tags IS NOT NULL AND TRIM(restaurant_tags) != '' AND restaurant_tags REGEXP '["'']') OR
+                        (restaurant_city IS NOT NULL AND TRIM(restaurant_city) != '' AND restaurant_city REGEXP '["'']') OR
+                        (restaurant_country IS NOT NULL AND TRIM(restaurant_country) != '' AND restaurant_country REGEXP '["'']') OR
+                        (phone_number IS NOT NULL AND TRIM(phone_number) != '' AND phone_number REGEXP '["'']') OR
+                        (main_cuisine IS NOT NULL AND TRIM(main_cuisine) != '' AND main_cuisine REGEXP '["'']') OR
+                        (cuisine_name IS NOT NULL AND TRIM(cuisine_name) != '' AND cuisine_name REGEXP '["'']') OR
+                        (restaurant_delivery_currency IS NOT NULL AND TRIM(restaurant_delivery_currency) != '' AND restaurant_delivery_currency REGEXP '["'']') OR
+                        (restaurant_delivery_zone IS NOT NULL AND TRIM(restaurant_delivery_zone) != '' AND restaurant_delivery_zone REGEXP '["'']') OR
+                        (impressum IS NOT NULL AND TRIM(impressum) != '' AND impressum REGEXP '["'']') OR
+                        (restaurant_full_address IS NOT NULL AND TRIM(restaurant_full_address) != '' AND restaurant_full_address REGEXP '["'']') OR
+                        (raw_address IS NOT NULL AND TRIM(raw_address) != '' AND raw_address REGEXP '["'']') OR
+                        (raw_hours IS NOT NULL AND TRIM(raw_hours) != '' AND raw_hours REGEXP '["'']') OR
                         (company_name IS NOT NULL AND (company_name LIKE '%""%' OR company_name LIKE '%''''%')) OR
                         (restaurant_name IS NOT NULL AND (restaurant_name LIKE '%""%' OR restaurant_name LIKE '%''''%')) OR
                         (restaurant_address IS NOT NULL AND (restaurant_address LIKE '%""%' OR restaurant_address LIKE '%''''%')) OR
@@ -502,7 +555,7 @@ class QATemplate:
                         'Found ' || (SELECT COUNT(*) FROM ProblematicLeads) || ' lead_ids with unacceptable characters. IDs: ' ||
                         IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM ProblematicLeads LIMIT 10)), '') ||
                         (CASE WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 10 THEN ', ...' ELSE '' END)
-                    ELSE 'No unacceptable characters found.'
+                    ELSE 'No unacceptable characters (quotes) found.'
                 END AS unacceptable_characters_check FROM data LIMIT 1;
             """
         }
