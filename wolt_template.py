@@ -7,7 +7,9 @@ class QATemplate:
                 SELECT 'The total count in this new refresh CSV output is ' || COUNT(lead_id) || ' records.' AS total_count FROM data;
             """,
             "total_city_count": """
-                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT TRIM(restaurant_city)) || '.' AS total_city_count FROM data;
+                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT TRIM(restaurant_city)) || '.' AS total_city_count 
+                FROM data 
+                WHERE restaurant_city IS NOT NULL AND TRIM(restaurant_city) != '';
             """, 
             "lead_id_continuity_check": """
                 WITH OldLeadIds AS (
@@ -486,24 +488,53 @@ class QATemplate:
                 END AS company_name_status FROM data LIMIT 1;
             """,
             "opening_hours_format_check": """
-                -- Validate opening hours format for all days of the week
+                -- Improved opening hours format check with better regex pattern
                 WITH ProblematicLeads AS (
-                    SELECT lead_id
-                    FROM data
-                    WHERE
-                        (opening_hours_mon IS NOT NULL AND TRIM(opening_hours_mon) != '' AND NOT (TRIM(opening_hours_mon) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_tues IS NOT NULL AND TRIM(opening_hours_tues) != '' AND NOT (TRIM(opening_hours_tues) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_wed IS NOT NULL AND TRIM(opening_hours_wed) != '' AND NOT (TRIM(opening_hours_wed) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_thurs IS NOT NULL AND TRIM(opening_hours_thurs) != '' AND NOT (TRIM(opening_hours_thurs) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_fri IS NOT NULL AND TRIM(opening_hours_fri) != '' AND NOT (TRIM(opening_hours_fri) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_sat IS NOT NULL AND TRIM(opening_hours_sat) != '' AND NOT (TRIM(opening_hours_sat) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$')) OR
-                        (opening_hours_sun IS NOT NULL AND TRIM(opening_hours_sun) != '' AND NOT (TRIM(opening_hours_sun) REGEXP '^\\[(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9])(,\\s*(([01][0-9]|2[0-3])[0-5][0-9])\\s*-\\s*(([01][0-9]|2[0-3])[0-5][0-9]))*\\]$'))
+                    SELECT lead_id, 'opening_hours_mon' as field FROM data
+                    WHERE opening_hours_mon IS NOT NULL AND TRIM(opening_hours_mon) != '' 
+                    AND NOT (TRIM(opening_hours_mon) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_tues' as field FROM data
+                    WHERE opening_hours_tues IS NOT NULL AND TRIM(opening_hours_tues) != '' 
+                    AND NOT (TRIM(opening_hours_tues) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_wed' as field FROM data
+                    WHERE opening_hours_wed IS NOT NULL AND TRIM(opening_hours_wed) != '' 
+                    AND NOT (TRIM(opening_hours_wed) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_thurs' as field FROM data
+                    WHERE opening_hours_thurs IS NOT NULL AND TRIM(opening_hours_thurs) != '' 
+                    AND NOT (TRIM(opening_hours_thurs) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_fri' as field FROM data
+                    WHERE opening_hours_fri IS NOT NULL AND TRIM(opening_hours_fri) != '' 
+                    AND NOT (TRIM(opening_hours_fri) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_sat' as field FROM data
+                    WHERE opening_hours_sat IS NOT NULL AND TRIM(opening_hours_sat) != '' 
+                    AND NOT (TRIM(opening_hours_sat) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
+                    
+                    UNION ALL
+                    
+                    SELECT lead_id, 'opening_hours_sun' as field FROM data
+                    WHERE opening_hours_sun IS NOT NULL AND TRIM(opening_hours_sun) != '' 
+                    AND NOT (TRIM(opening_hours_sun) REGEXP '^\\[([0-9]{4}-[0-9]{4})(,[0-9]{4}-[0-9]{4})*\\]$')
                 )
                 SELECT CASE
-                    WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 0 THEN
-                        'Found ' || (SELECT COUNT(*) FROM ProblematicLeads) || ' lead_ids with incorrect opening hours format. IDs: ' ||
-                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT lead_id FROM ProblematicLeads LIMIT 10)), '') ||
-                        (CASE WHEN (SELECT COUNT(*) FROM ProblematicLeads) > 10 THEN ', ...' ELSE '' END)
+                    WHEN (SELECT COUNT(DISTINCT lead_id) FROM ProblematicLeads) > 0 THEN
+                        'Found ' || (SELECT COUNT(DISTINCT lead_id) FROM ProblematicLeads) || ' lead_ids with incorrect opening hours format. IDs: ' ||
+                        IFNULL((SELECT GROUP_CONCAT(lead_id) FROM (SELECT DISTINCT lead_id FROM ProblematicLeads LIMIT 10)), '') ||
+                        (CASE WHEN (SELECT COUNT(DISTINCT lead_id) FROM ProblematicLeads) > 10 THEN ', ...' ELSE '' END)
                     ELSE 'The opening hours format is set correctly'
                 END AS opening_hours_format_check FROM data LIMIT 1;
             """
@@ -515,10 +546,6 @@ class QATemplate:
                 WITH ProblematicLeads AS (
                     SELECT lead_id FROM data
                     WHERE 
-                        /* This check is for standard quote characters. The underlying regex engine (Python's `re`) supports unicode, 
-                           so unicode quote-like characters may be caught. Legitimate uses of quotes in names might be flagged.
-                           The regex `["'']` checks for the presence of single or double quotes.
-                           The LIKE conditions are for escaped quotes. */
                         (company_name IS NOT NULL AND TRIM(company_name) != '' AND company_name REGEXP '["'']') OR
                         (restaurant_name IS NOT NULL AND TRIM(restaurant_name) != '' AND restaurant_name REGEXP '["'']') OR
                         (restaurant_address IS NOT NULL AND TRIM(restaurant_address) != '' AND restaurant_address REGEXP '["'']') OR

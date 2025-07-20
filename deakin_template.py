@@ -3,43 +3,6 @@ import sqlite3
 class QATemplate:
     def __init__(self):
         self.deakinRankQueries = { 
-            # "page_rank_cat_level_check": """
-            #     SELECT
-            #         CASE
-            #             WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'PageNum') THEN
-            #                 -- Logic for files with rank
-            #                 CASE
-            #                     WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
-            #                     THEN 'Missing page number, rank, or category level. IDs: ' || (
-            #                         SELECT GROUP_CONCAT("Product code", ', ') FROM (
-            #                             SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10
-            #                         )
-            #                     ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-            #                     WHEN EXISTS (
-            #                         SELECT 1
-            #                         FROM data
-            #                         GROUP BY PageNum, "CatLevel", Rank
-            #                         HAVING COUNT(*) > 1
-            #                     )
-            #                     THEN 'Duplicate rank within the same page and category level. IDs: ' || (
-            #                         SELECT GROUP_CONCAT("Product code", ', ') FROM (
-            #                             SELECT "Product code"
-            #                             FROM data
-            #                             GROUP BY PageNum, "CatLevel", Rank
-            #                             HAVING COUNT(*) > 1
-            #                             LIMIT 10
-            #                         )
-            #                     ) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-            #                     ELSE 'There is no missing rank and duplicates within the same page and category level.'
-            #                 END
-            #             ELSE
-            #                 'N/A: Source has no PageNum, Rank, and CatLevel field.'
-            #         END AS page_rank_cat_level_status
-            #     FROM data;
-            # """,
-            # "select all name of data": """
-            #     SELECT name FROM pragma_table_info('data');
-            # """,
             "deakin_actual_table_info": """
                 SELECT name, cid FROM pragma_table_info('data');
             """
@@ -212,11 +175,11 @@ class QATemplate:
             "product_code_numeric_check": """
                 SELECT 
                     CASE 
-                        WHEN COUNT(CASE WHEN "Product code" NOT GLOB '*[0-9]*' THEN 1 END) > 0 
-                        THEN 'Found products with non-numeric "Product code". IDs: ' || (
+                        WHEN COUNT(CASE WHEN "Product code" IS NULL OR "Product code" = '' OR NOT ("Product code" REGEXP '^[0-9]+$') THEN 1 END) > 0 
+                        THEN 'Found products with non-numeric or missing "Product code". IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ') 
-                            FROM (SELECT "Product code" FROM data WHERE "Product code" NOT GLOB '*[0-9]*' LIMIT 10)
-                        ) || (CASE WHEN COUNT(CASE WHEN "Product code" NOT GLOB '*[0-9]*' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                            FROM (SELECT "Product code" FROM data WHERE "Product code" IS NULL OR "Product code" = '' OR NOT ("Product code" REGEXP '^[0-9]+$') LIMIT 10)
+                        ) || (CASE WHEN COUNT(CASE WHEN "Product code" IS NULL OR "Product code" = '' OR NOT ("Product code" REGEXP '^[0-9]+$') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'The "Product code" format is correct (all numeric).' 
                     END AS product_code_numeric_status
                 FROM data;
@@ -227,87 +190,107 @@ class QATemplate:
                 ), actual_columns AS (
                     SELECT name, cid AS position 
                                     FROM pragma_table_info('data')
+                ), missing_fields AS (
+                    SELECT ec.column_name
+                    FROM expected_columns ec 
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM actual_columns ac 
+                        WHERE ec.column_name = ac.name
+                    )
+                ), extra_fields AS (
+                    SELECT ac.name
+                    FROM actual_columns ac 
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM expected_columns ec 
+                        WHERE ec.column_name = ac.name
+                    )
+                ), order_issues AS (
+                    SELECT ec.column_name
+                    FROM expected_columns ec 
+                    JOIN actual_columns ac ON ec.column_name = ac.name 
+                    WHERE ec.position != ac.position
                 )
                 SELECT CASE 
-                    WHEN NOT EXISTS (
-                        SELECT 1 FROM expected_columns ec 
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM actual_columns ac 
-                            WHERE ec.column_name = ac.name
-                        )
-                    ) 
-                    THEN CASE WHEN NOT EXISTS (
-                        SELECT 1 FROM expected_columns ec 
-                        JOIN actual_columns ac ON ec.column_name = ac.name 
-                        WHERE ec.position != ac.position
-                    ) 
-                    THEN 'The required fields for "{deakin_file_type.lower()}" are ordered, aligned with the spec.' 
-                    ELSE 'There is an issue with the fields order for "{deakin_file_type.lower()}".' 
-                    END 
-                    ELSE 'There is an issue with the fields and order for "{deakin_file_type.lower()}". Missing or extra fields.' 
+                    WHEN EXISTS (SELECT 1 FROM missing_fields) OR EXISTS (SELECT 1 FROM extra_fields) THEN
+                        'There is an issue with the fields for "{deakin_file_type}". ' ||
+                        CASE WHEN EXISTS (SELECT 1 FROM missing_fields) THEN
+                            'Missing fields: ' || (SELECT GROUP_CONCAT(column_name, ', ') FROM missing_fields) || '. '
+                        ELSE '' END ||
+                        CASE WHEN EXISTS (SELECT 1 FROM extra_fields) THEN
+                            'Extra fields: ' || (SELECT GROUP_CONCAT(name, ', ') FROM extra_fields) || '. '
+                        ELSE '' END
+                    WHEN EXISTS (SELECT 1 FROM order_issues) THEN
+                        'There is an issue with the fields order for "{deakin_file_type}". Fields with wrong position: ' || 
+                        (SELECT GROUP_CONCAT(column_name, ', ') FROM order_issues)
+                    ELSE 'The required fields for "{deakin_file_type}" are ordered and aligned with the spec.' 
                 END AS column_check_status;
             """,
             "price_field_consistency_check": """
+                WITH PriceIssues AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE 
+                        "Original Price" IS NOT NULL AND "Original Price" != '' AND
+                        "Price Promoted Price" IS NOT NULL AND "Price Promoted Price" != '' AND
+                        CAST(REPLACE("Original Price", ',', '.') AS REAL) < CAST(REPLACE("Price Promoted Price", ',', '.') AS REAL)
+                )
                 SELECT 
                     CASE 
-                        WHEN COUNT(CASE WHEN CAST("Original Price" AS REAL) < CAST("Price Promoted Price" AS REAL) THEN 1 END) > 0 
+                        WHEN EXISTS (SELECT 1 FROM PriceIssues)
                         THEN 'Found products where Original Price is less than Price Promoted Price. IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ') 
-                            FROM (SELECT "Product code" FROM data WHERE CAST("Original Price" AS REAL) < CAST("Price Promoted Price" AS REAL) LIMIT 10)
-                        ) || (CASE WHEN COUNT(CASE WHEN CAST("Original Price" AS REAL) < CAST("Price Promoted Price" AS REAL) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        ELSE 'No issue found in Original Price and Price Promoted Price.' 
+                            FROM (SELECT "Product code" FROM PriceIssues LIMIT 10)
+                        ) || (CASE WHEN (SELECT COUNT(*) FROM PriceIssues) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'No issue found in Original Price and Price Promoted Price consistency.' 
                     END AS price_field_consistency_status
-                FROM data;
+                FROM data LIMIT 1;
             """,
             "price_promoted_consistency_check": """
                 WITH ProblematicPrices AS (
                     SELECT "Product code"
                     FROM data
                     WHERE
-                        (typeof(CAST(REPLACE("Price Promoted Price", ', ', '.') AS REAL)) NOT IN ('real', 'integer') AND "Price Promoted Price" IS NOT NULL AND "Price Promoted Price" != '')
-                        OR
-                        (typeof(CAST(REPLACE("Original Price", ', ', '.') AS REAL)) NOT IN ('real', 'integer') AND "Original Price" IS NOT NULL AND "Original Price" != '')
-                        OR
-                        (CAST(REPLACE("Price Promoted Price", ', ', '.') AS REAL) > CAST(REPLACE("Original Price", ', ', '.') AS REAL) AND CAST(REPLACE("Original Price", ', ', '.') AS REAL) IS NOT NULL AND CAST(REPLACE("Original Price", ', ', '.') AS REAL) IS NOT NULL)
+                        ("Price Promoted" = 'TRUE' OR "Price Promoted" = 'True' OR "Price Promoted" = 1) AND
+                        ("Price Promoted Price" IS NULL OR "Price Promoted Price" = '' OR 
+                         NOT ("Price Promoted Price" REGEXP '^[0-9]+(\.[0-9]+)?$'))
                 )
                 SELECT
-                    CASE
-                        WHEN EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Price Promoted Price') AND
-                             EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Original Price') THEN
                             CASE
                                 WHEN (SELECT COUNT(*) FROM ProblematicPrices) > 0
-                                THEN 'Found promoted products with non-numeric, missing, or invalid price relationship. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM ProblematicPrices LIMIT 10) || (CASE WHEN (SELECT COUNT(*) FROM ProblematicPrices) > 10 THEN ', ...' ELSE '' END)
-                                ELSE 'No issue found in Price Promoted.'
-                            END
-                        ELSE
-                            'N/A: "Price Promoted Price" or "Original Price" fields not found.'
+                        THEN 'Found promoted products with missing or invalid Price Promoted Price. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM ProblematicPrices LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM ProblematicPrices) > 10 THEN ', ...' ELSE '' END)
+                        ELSE 'No issue found in Price Promoted consistency.'
                     END AS price_promoted_consistency_status
                 FROM data LIMIT 1;
             """,
             "multi_buy_consistency_check": """
+                WITH MultiBuyIssues AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE 
+                        ("Multi Buy Special" = 'TRUE' OR "Multi Buy Special" = 'True' OR "Multi Buy Special" = 1) AND
+                        ("Multi Buy Special Details" IS NULL OR "Multi Buy Special Details" = '' OR 
+                         "Multi Buy Price" IS NULL OR "Multi Buy Price" = '' OR 
+                         NOT ("Multi Buy Price" REGEXP '^[0-9]+(\.[0-9]+)?$'))
+                ), FalseMultiBuyIssues AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE 
+                        ("Multi Buy Special" = 'FALSE' OR "Multi Buy Special" = 'False' OR "Multi Buy Special" = 0) AND
+                        (("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Special Details" != '') OR 
+                         ("Multi Buy Price" IS NOT NULL AND "Multi Buy Price" != ''))
+                )
                 SELECT
                     CASE
-                        WHEN COUNT(CASE WHEN "Multi Buy Special" = 'TRUE' AND ("Multi Buy Special Details" IS NULL OR "Multi Buy Special Details" = '' OR CAST("Multi Buy Price" AS REAL) <= 0) THEN 1 END) > 0
-                        THEN 'Found products with "Multi Buy Special" TRUE but missing details or invalid price. IDs: ' || (
-                            SELECT GROUP_CONCAT("Product code", ', ')
-                            FROM (
-                                SELECT "Product code" FROM data
-                                WHERE "Multi Buy Special" = 'TRUE' AND ("Multi Buy Special Details" IS NULL OR "Multi Buy Special Details" = '' OR CAST("Multi Buy Price" AS REAL) <= 0)
-                                LIMIT 10
-                            )
-                        ) || (CASE WHEN COUNT(CASE WHEN "Multi Buy Special" = 'TRUE' AND ("Multi Buy Special Details" IS NULL OR "Multi Buy Special Details" = '' OR CAST("Multi Buy Price" AS REAL) <= 0) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                        WHEN COUNT(CASE WHEN "Multi Buy Special" = 'FALSE' AND ("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Special Details" != '' OR CAST("Multi Buy Price" AS REAL) > 0) THEN 1 END) > 0
-                        THEN 'Found products with "Multi Buy Special" FALSE but with details or valid price. IDs: ' || (
-                            SELECT GROUP_CONCAT("Product code", ', ')
-                            FROM (
-                                SELECT "Product code" FROM data
-                                WHERE "Multi Buy Special" = 'FALSE' AND ("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Special Details" != '' OR CAST("Multi Buy Price" AS REAL) > 0)
-                                LIMIT 10
-                            )
-                        ) || (CASE WHEN COUNT(CASE WHEN "Multi Buy Special" = 'FALSE' AND ("Multi Buy Special Details" IS NOT NULL AND "Multi Buy Special Details" != '' OR CAST("Multi Buy Price" AS REAL) > 0) THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM MultiBuyIssues) > 0 AND (SELECT COUNT(*) FROM FalseMultiBuyIssues) > 0
+                        THEN 'Found products with "Multi Buy Special" TRUE but missing details/price. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MultiBuyIssues LIMIT 5)) || 
+                             '. Found products with "Multi Buy Special" FALSE but with details/price. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM FalseMultiBuyIssues LIMIT 5))
+                        WHEN (SELECT COUNT(*) FROM MultiBuyIssues) > 0
+                        THEN 'Found products with "Multi Buy Special" TRUE but missing details or invalid price. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MultiBuyIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MultiBuyIssues) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM FalseMultiBuyIssues) > 0
+                        THEN 'Found products with "Multi Buy Special" FALSE but with details or price. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM FalseMultiBuyIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM FalseMultiBuyIssues) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'No issue found in Multi Buy fields.'
                     END AS multi_buy_consistency_status
-                FROM data;
+                FROM data LIMIT 1;
             """,
             "alcohol_consistency_check": f"""
                 SELECT
@@ -316,69 +299,69 @@ class QATemplate:
                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = '{alcohol_percentage_col}') AND
                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks') THEN
                             (
-                                WITH FilteredData AS (
-                                    SELECT "Product code", Category, "{alcohol_percentage_col}" AS AlcoholPercentage, "Standard Drinks"
+                                WITH AlcoholIssues AS (
+                                    SELECT "Product code"
                                     FROM data
-                                    WHERE Category = 'Liquorland' OR Category = 'Beer, Wine & Spirits'
+                                    WHERE (Category = 'Liquorland' OR Category = 'Beer, Wine & Spirits') AND
+                                          ("{alcohol_percentage_col}" IS NOT NULL AND "{alcohol_percentage_col}" != '') AND
+                                          ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
                                 )
                                 SELECT
                                     CASE
-                                        WHEN COUNT(CASE WHEN (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '') THEN 1 END) > 0
-                                        THEN 'Found products with "{alcohol_percentage_col}" but missing "Standard Drinks" in specified categories. IDs: ' || (
+                                        WHEN (SELECT COUNT(*) FROM AlcoholIssues) > 0
+                                        THEN 'Found products with "{alcohol_percentage_col}" but missing "Standard Drinks" in alcohol categories. IDs: ' || (
                                             SELECT GROUP_CONCAT("Product code", ', ')
-                                            FROM (
-                                                SELECT "Product code" FROM FilteredData
-                                                WHERE (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')
-                                                LIMIT 10
-                                            )
-                                        ) || (CASE WHEN (SELECT COUNT(*) FROM FilteredData WHERE (AlcoholPercentage IS NOT NULL AND AlcoholPercentage != '') AND ("Standard Drinks" IS NULL OR "Standard Drinks" = '')) > 10 THEN ', ...' ELSE '' END)
+                                            FROM (SELECT "Product code" FROM AlcoholIssues LIMIT 10)
+                                        ) || (CASE WHEN (SELECT COUNT(*) FROM AlcoholIssues) > 10 THEN ', ...' ELSE '' END)
                                         ELSE 'No issue found in Alcohol fields for specified categories.'
                                     END
-                                FROM FilteredData
+                                FROM data LIMIT 1
                             )
-                        WHEN (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
-                             (EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = '{alcohol_percentage_col}') OR
-                              EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Standard Drinks'))) AND
-                             NOT (SELECT GROUP_CONCAT(Category) FROM data WHERE Category NOT IN ('Liquorland', 'Beer, Wine & Spirits')) = '' THEN
-                            'N/A: Missing "{alcohol_percentage_col}" or "Standard Drinks" for categories other than "Liquorland" or "Beer, Wine & Spirits".'
                         ELSE
                             'N/A: Missing Category, "{alcohol_percentage_col}", or "Standard Drinks" fields.'
                     END AS alcohol_consistency_status
                 FROM data LIMIT 1;
             """,
             "duplication_check": """
+                WITH DuplicateProducts AS (
+                    SELECT "Product code"
+                    FROM data
+                    GROUP BY "Product code"
+                    HAVING COUNT(*) > 1
+                )
                 SELECT
                     CASE
-                        WHEN COUNT("Product code") > COUNT(DISTINCT "Product code")
+                        WHEN (SELECT COUNT(*) FROM DuplicateProducts) > 0
                         THEN 'Found duplicate "Product code"s. IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ')
-                            FROM (SELECT "Product code" FROM data GROUP BY "Product code" HAVING COUNT(*) > 1 LIMIT 10)
-                        ) || (CASE WHEN COUNT("Product code") > COUNT(DISTINCT "Product code") THEN ', ...' ELSE '' END)
+                            FROM (SELECT "Product code" FROM DuplicateProducts LIMIT 10)
+                        ) || (CASE WHEN (SELECT COUNT(*) FROM DuplicateProducts) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'No duplicates found in the output file.'
                     END AS duplication_status
-                FROM data;
+                FROM data LIMIT 1;
             """,
             "url_duplication_check": """
+                WITH DuplicateUrls AS (
+                    SELECT "Product code"
+                    FROM data 
+                    WHERE URL IN (SELECT URL FROM data GROUP BY URL HAVING COUNT(*) > 1)
+                )
                 SELECT 
                     CASE 
-                        WHEN COUNT(URL) > COUNT(DISTINCT URL) 
+                        WHEN (SELECT COUNT(*) FROM DuplicateUrls) > 0
                         THEN 'Found duplicate URLs. IDs: ' || (
                             SELECT GROUP_CONCAT("Product code", ', ') 
-                            FROM ((
-                                SELECT "Product code" FROM data 
-                                WHERE URL IN (SELECT URL FROM data GROUP BY URL HAVING COUNT(*) > 1) 
-                                LIMIT 10
-                            ))
-                        ) || (CASE WHEN COUNT(URL) > COUNT(DISTINCT URL) THEN ', ...' ELSE '' END)
+                            FROM (SELECT "Product code" FROM DuplicateUrls LIMIT 10)
+                        ) || (CASE WHEN (SELECT COUNT(*) FROM DuplicateUrls) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'No duplicates found in the URL.' 
                     END AS url_duplication_status
-                FROM data;
+                FROM data LIMIT 1;
             """,
             "url_condition_check": """
                 WITH BackslashIssues AS (
                     SELECT "Product code"
                     FROM data
-                    WHERE url LIKE '%\\%'
+                    WHERE URL LIKE '%\\%'
                 ), MissingUrlIssues AS (
                     SELECT "Product code"
                     FROM data
@@ -387,12 +370,12 @@ class QATemplate:
                 SELECT
                     CASE
                         WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 AND (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
-                            'Found products with backslash characters in URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM BackslashIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END) ||
-                            '. Found products with missing or empty URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM MissingUrlIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 5)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 5 THEN ', ...' ELSE '' END) ||
+                            '. Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 5)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 5 THEN ', ...' ELSE '' END)
                         WHEN (SELECT COUNT(*) FROM BackslashIssues) > 0 THEN
-                            'Found products with backslash characters in URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM BackslashIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with backslash characters in URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM BackslashIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM BackslashIssues) > 10 THEN ', ...' ELSE '' END)
                         WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 0 THEN
-                            'Found products with missing or empty URL. IDs: ' || IFNULL(GROUP_CONCAT((SELECT "Product code" FROM MissingUrlIssues LIMIT 10), ', '), 'None') || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
+                            'Found products with missing or empty URL. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingUrlIssues LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingUrlIssues) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'URLs are valid and available (no backslashes or missing/empty values).'
                     END AS url_condition_check
                 FROM data LIMIT 1;
@@ -413,15 +396,15 @@ class QATemplate:
                     FROM data
                     WHERE
                         -- Category2 exists but Category is missing/empty
-                        (TRIM(Category2) != '' AND TRIM(Category) = '')
+                        (Category2 IS NOT NULL AND TRIM(Category2) != '' AND (Category IS NULL OR TRIM(Category) = ''))
                         OR
                         -- Category3 exists but Category2 is missing/empty
-                        (TRIM(Category3) != '' AND TRIM(Category2) = '')
+                        (Category3 IS NOT NULL AND TRIM(Category3) != '' AND (Category2 IS NULL OR TRIM(Category2) = ''))
                 )
                 SELECT
                     CASE
-                        WHEN EXISTS (SELECT 1 FROM CategoryInconsistencies) THEN
-                            'Found products with category hierarchy inconsistencies (e.g., Category2 without Category, or Category3 without Category2). IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM CategoryInconsistencies LIMIT 10) || (CASE WHEN (SELECT COUNT(*) FROM CategoryInconsistencies) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM CategoryInconsistencies) > 0 THEN
+                            'Found products with category hierarchy inconsistencies (e.g., Category2 without Category, or Category3 without Category2). IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM CategoryInconsistencies LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM CategoryInconsistencies) > 10 THEN ', ...' ELSE '' END)
                         WHEN NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category2') AND
                              NOT EXISTS (SELECT 1 FROM pragma_table_info('data') WHERE name = 'Category3') THEN
@@ -436,22 +419,30 @@ class QATemplate:
         # Conditionally add rank-related queries if deakin_file_type is 'With Rank'
         if deakin_file_type == "With Rank":
             queries["page_rank_cat_level_check"] = """
+                WITH MissingRankData AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = ''
+                ), DuplicateRanks AS (
+                    SELECT "Product code"
+                    FROM data
+                    WHERE (PageNum, "CatLevel", Rank) IN (
+                        SELECT PageNum, "CatLevel", Rank
+                        FROM data
+                        GROUP BY PageNum, "CatLevel", Rank
+                        HAVING COUNT(*) > 1
+                    )
+                )
                 SELECT
-                            CASE
-                                WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' THEN 1 END) > 0
-                        THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data WHERE PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' OR "CatLevel" IS NULL OR "CatLevel" = '' LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
-                                WHEN EXISTS (
-                                    SELECT 1
-                                    FROM data
-                                    GROUP BY PageNum, "CatLevel", Rank
-                                    HAVING COUNT(*) > 1
-                                )
-                        THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT IFNULL(GROUP_CONCAT("Product code", ', '), 'None') FROM (SELECT "Product code" FROM data GROUP BY PageNum, "CatLevel", Rank HAVING COUNT(*) > 1 LIMIT 10)) || (CASE WHEN COUNT(CASE WHEN PageNum IS NULL OR PageNum = '' OR Rank IS NULL OR Rank = '' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                    CASE
+                        WHEN (SELECT COUNT(*) FROM MissingRankData) > 0
+                        THEN 'Missing page number, rank, or category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM MissingRankData LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM MissingRankData) > 10 THEN ', ...' ELSE '' END)
+                        WHEN (SELECT COUNT(*) FROM DuplicateRanks) > 0
+                        THEN 'Duplicate rank within the same page and category level. IDs: ' || (SELECT GROUP_CONCAT("Product code", ', ') FROM (SELECT "Product code" FROM DuplicateRanks LIMIT 10)) || (CASE WHEN (SELECT COUNT(*) FROM DuplicateRanks) > 10 THEN ', ...' ELSE '' END)
                         ELSE 'There is no missing rank and duplicates within the same page and category level.'
                     END AS page_rank_cat_level_status
-                FROM data;
+                FROM data LIMIT 1;
             """
-
 
         if deakin_file_type == "Without Rank" or deakin_file_type == "WW":
             queries["location_check"] = """
@@ -489,6 +480,7 @@ class QATemplate:
                 FROM data;
             """
         return queries
+
     def run_all_checks(self, connection: sqlite3.Connection) -> dict:
         results = {}
         cursor = connection.cursor()
