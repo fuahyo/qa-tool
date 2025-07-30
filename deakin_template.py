@@ -490,6 +490,4 @@ class QATemplate:
                 results[name] = cursor.fetchone()[0]
             except Exception as e:
                 results[name] = f"Error executing check '{name}': {e}"
-        return results 
-    
-    
+        return results

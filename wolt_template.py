@@ -7,10 +7,10 @@ class QATemplate:
                 SELECT 'The total count in this new refresh CSV output is ' || COUNT(lead_id) || ' records.' AS total_count FROM data;
             """,
             "total_city_count": """
-                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT TRIM(restaurant_city)) || '.' AS total_city_count 
+                SELECT 'The total city count in this new refresh CSV output is ' || COUNT(DISTINCT LOWER(TRIM(restaurant_city))) || '.' AS total_city_count 
                 FROM data 
-                WHERE restaurant_city IS NOT NULL AND TRIM(restaurant_city) != '';
-            """, 
+                WHERE restaurant_city IS NOT NULL OR TRIM(restaurant_city) != '';
+            """,  
             "lead_id_continuity_check": """
                 WITH OldLeadIds AS (
                     SELECT DISTINCT lead_id FROM old_data
