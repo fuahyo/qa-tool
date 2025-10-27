@@ -31,24 +31,16 @@ class QATemplate:
                 (SELECT DISTINCT competitor_name FROM data LIMIT 1) AS competitor_name FROM data LIMIT 1;
             """,
             "competitor_type": """
-                SELECT CASE 
-                    WHEN EXISTS (SELECT 1 FROM data WHERE competitor_type != 'dmart' OR competitor_type IS NULL OR competitor_type = '')
-                    THEN 'Here the list of competitor_type where not set as "DMART": ' || (
-                        SELECT 
-                            CASE 
-                                WHEN COUNT(*) > 10 THEN 
-                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ') || ', ...'
-                                    FROM (SELECT competitor_product_id FROM data 
-                                        WHERE competitor_type != 'dmart' OR competitor_type IS NULL OR competitor_type = '' LIMIT 10))
-                                ELSE 
-                                    (SELECT GROUP_CONCAT(competitor_product_id, ', ')
-                                    FROM (SELECT competitor_product_id FROM data 
-                                        WHERE competitor_type != 'dmart' OR competitor_type IS NULL OR competitor_type = ''))
-                            END
-                        FROM data WHERE competitor_type != 'dmart' OR competitor_type IS NULL OR competitor_type = ''
-                    )
-                    ELSE 'The competitor_type is set to dmart.' 
-                END AS competitor_type_check FROM data LIMIT 1;
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN competitor_type IS NULL OR TRIM(competitor_type) = '' OR LOWER(competitor_type) != 'dmart' THEN 1 END) = 0 
+                        THEN 'All products have a competitor_type and set as "DMART".' 
+                        ELSE 
+                            COUNT(CASE WHEN competitor_type IS NULL OR TRIM(competitor_type) = '' OR LOWER(competitor_type) != 'dmart' THEN 1 END) || ' products with invalid or missing competitor_type. IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM data WHERE competitor_type IS NULL OR TRIM(competitor_type) = '' OR LOWER(competitor_type) != 'dmart' LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN competitor_type IS NULL OR TRIM(competitor_type) = '' OR LOWER(competitor_type) != 'dmart' THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                    END AS competitor_type_status
+                FROM data; 
             """,
             "columncheck": """
                 WITH expected_columns AS (
@@ -125,20 +117,17 @@ class QATemplate:
                 END AS columncheck;
             """,
             "country_iso": """
-                SELECT CASE 
-                    WHEN EXISTS (
-                        SELECT 1 FROM data 
-                        WHERE (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]')
-                           OR (country_iso IS NULL OR country_iso = '')
-                    ) 
-                    THEN 'Here is the list of competitor_product_id with invalid or missing country_iso: ' || (SELECT GROUP_CONCAT(competitor_product_id) FROM data 
-                        WHERE (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]')
-                           OR (country_iso IS NULL OR country_iso = '') LIMIT 10)
-                    ELSE (SELECT GROUP_CONCAT('The country ISO value is: ' || country_iso, ', ') 
-                        FROM (SELECT DISTINCT country_iso FROM data))  
-                END AS iso2_check 
-                FROM data 
-                LIMIT 1;
+            
+                SELECT 
+                    CASE 
+                        WHEN COUNT(CASE WHEN (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]') OR (country_iso IS NULL OR country_iso = '') THEN 1 END) = 0 
+                        THEN 'All products have a country_iso and correct format.' 
+                        ELSE 
+                            COUNT(CASE WHEN (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]') OR (country_iso IS NULL OR country_iso = '') THEN 1 END) || ' products with invalid or missing country_iso. IDs: ' || (
+                                SELECT GROUP_CONCAT(competitor_product_id, ', ') FROM (SELECT competitor_product_id FROM data WHERE (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]') OR (country_iso IS NULL OR country_iso = '') LIMIT 10)
+                            ) || (CASE WHEN COUNT(CASE WHEN (LENGTH(country_iso) != 2 OR UPPER(country_iso) NOT GLOB '[A-Z][A-Z]') OR (country_iso IS NULL OR country_iso = '') THEN 1 END) > 10 THEN ', ...' ELSE '' END)
+                    END AS country_iso_status
+                FROM data;  
             """,
             "language": """
                 SELECT CASE 
