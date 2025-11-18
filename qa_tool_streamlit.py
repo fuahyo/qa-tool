@@ -8,6 +8,7 @@ import importlib.util
 import time
 import io
 from typing import Dict, List, Optional, Union
+from revere_cre import RevereCompletenessAnalyzer
 
 
 ##########################
@@ -117,9 +118,19 @@ def compute_operation(op, col, filters, df):
     if op == "Count Total Records":
         return len(series)
     elif op == "Count Unique":
-        return series.nunique()
+        # Handle unhashable types (lists, dicts) by converting to strings
+        try:
+            return series.nunique()
+        except TypeError:
+            # If series contains unhashable types, convert to strings first
+            return series.astype(str).nunique()
     elif op == "Check if All Values Equal":
-        return series.nunique() == 1
+        # Handle unhashable types (lists, dicts) by converting to strings
+        try:
+            return series.nunique() == 1
+        except TypeError:
+            # If series contains unhashable types, convert to strings first
+            return series.astype(str).nunique() == 1
     else:
         return f"[Unknown operation: {op}]"
 def execute_custom_sql(sql_query, filters, df, menu_df=None, old_df=None):
@@ -217,7 +228,10 @@ def run_operations(building_text, df, filters, custom_sql, menu_df=None, old_df=
                 if not project_name:
                     results[ph] = "[Error: No query name specified]"
                     continue
-                sql_queries = custom_sql.get(project_name, {})
+                # Check template_sql_global first, then custom_sql
+                sql_queries = st.session_state.template_sql_global.get(project_name, {})
+                if not sql_queries:
+                    sql_queries = custom_sql.get(project_name, {})
                 if not sql_queries:
                     results[ph] = f"[SQL queries for '{project_name}' not found]"
                 else:
@@ -237,7 +251,43 @@ def run_operations(building_text, df, filters, custom_sql, menu_df=None, old_df=
                         for key, value in results[ph].items():  # Iterate through the key-value pairs
                             summary_output += f"{key}:\n{value}\n\n"  # Append formatted key-value pairs to the summary
                         results[ph] = summary_output
+            elif op == "Completeness Analysis":
+                try:
+                    # Apply filters first
+                    filtered_df = apply_filters(df, filters)
+                    if filtered_df.empty:
+                        results[ph] = "[No data available after applying filters]"
+                    else:
+                        output_parts = []
+                        
+                        # 1. Run Completeness Analysis
+                        analyzer = RevereCompletenessAnalyzer()
+                        completeness_df = analyzer.analyze_completeness(filtered_df)
+                        output_parts.append(analyzer.format_results(completeness_df))
+                        
+                        # 2. Automatically run template queries if project is Revere
+                        if st.session_state.selected_project == "Revere":
+                            template_queries = st.session_state.template_sql_global.get("REVERE", {})
+                            if template_queries:
+                                output_parts.append("\n" + "=" * 80)
+                                output_parts.append("REVERE TEMPLATE QUERIES")
+                                output_parts.append("=" * 80 + "\n")
+                                
+                                for query_name, sql_query in template_queries.items():
+                                    try:
+                                        res = execute_custom_sql(sql_query, filters, df, menu_df=menu_df, old_df=old_df)
+                                        output_parts.append(f"{query_name}:")
+                                        output_parts.append(f"{res}\n")
+                                    except Exception as e:
+                                        output_parts.append(f"{query_name}:")
+                                        output_parts.append(f"[Error: {e}]\n")
+                        
+                        # Combine all outputs
+                        results[ph] = "\n".join(output_parts)
+                except Exception as e:
+                    results[ph] = f"[Error in Completeness Analysis: {e}]"
             else:
+                # For other operations, column is required
                 if not args:
                     results[ph] = "[Error: No column specified]"
                     continue
@@ -415,9 +465,10 @@ if 'uploaded_WOLT_file' not in st.session_state:
     st.session_state.uploaded_WOLT_file = None
 if 'uploaded_WOLT_old_file' not in st.session_state: # Add this line
     st.session_state.uploaded_WOLT_old_file = None # Add this line
-    
+if 'uploaded_REVERE_file' not in st.session_state:
+    st.session_state.uploaded_REVERE_file = None
 
-basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal"]
+basic_operations = ["Count Total Records", "Count Unique", "Check if All Values Equal", "Completeness Analysis"]
 
 AUTO_LOAD_ENABLED = False   
 ##########################
@@ -466,7 +517,7 @@ def vote(df):
  
 # Sidebar for file upload and other options
 st.sidebar.header("Project & File Options") 
-projects = ["DRB", "Hero", "Deakin", "Other", "Wolt"]
+projects = ["DRB", "Hero", "Deakin", "Other", "Wolt", "Revere"]
 
 # Initialize session state for selected and previous project
 if 'selected_project' not in st.session_state or st.session_state.selected_project not in projects:
@@ -529,6 +580,18 @@ if selected != st.session_state.previous_project:
     if st.session_state.previous_project == "Wolt":
         st.session_state.uploaded_WOLT_file = None
         st.session_state.uploaded_WOLT_old_file = None
+        st.session_state.file_data = None
+        st.session_state.filtered_data = None
+        st.session_state.selected_columns = []
+        st.session_state.filters = []
+        st.session_state.building_text = ""
+        st.session_state.summary_output = ""
+        st.session_state.additional_summary_output = ""
+        st.session_state.dialog_open = True
+
+    # Reset Revere state if leaving Revere
+    if st.session_state.previous_project == "Revere":
+        st.session_state.uploaded_REVERE_file = None
         st.session_state.file_data = None
         st.session_state.filtered_data = None
         st.session_state.selected_columns = []
@@ -730,6 +793,46 @@ elif st.session_state.selected_project == "Wolt":
     if st.session_state.file_data is not None and st.session_state.uploaded_WOLT_old_file_df is not None and not st.session_state.dialog_open:
         st.sidebar.success("Wolt data loaded successfully!")
 
+elif st.session_state.selected_project == "Revere":
+    # ✅ Define this early so it's always available
+    uploaded_file = st.sidebar.file_uploader("Upload JSON Lines File", type="json")
+    # Track the dialog state in session state
+    
+    if AUTO_LOAD_ENABLED:
+        # Automatically load JSON from the directory
+        json_path = os.path.join(os.getcwd(), "revere_2.json")  # Adjust path if necessary
+        if os.path.exists(json_path):
+            df = HeroDataProcessor.load_json(json_path)
+            if df is not None:
+                st.sidebar.success("Data loaded automatically!")
+                if st.session_state.dialog_open:
+                    vote(df)
+    else:
+        # Check if the file is uploaded manually
+        if uploaded_file is not None: 
+            if uploaded_file != st.session_state.uploaded_REVERE_file:  # Check if it's a new file
+                st.session_state.uploaded_REVERE_file = uploaded_file  # Update the uploaded file in session state
+                st.session_state.dialog_open = True  # Open the dialog again
+                st.session_state.file_data = None  # Clear previous file data
+                st.session_state.filtered_data = None  # Clear filtered data
+                st.session_state.selected_columns = []  # Reset selected columns
+                st.session_state.filters = []  # Clear any applied filters
+                st.session_state.building_text = ""  # Reset building text
+                st.session_state.summary_output = ""  # Reset summary output
+                st.session_state.additional_summary_output = ""  # Reset additional summary output
+
+            if st.session_state.dialog_open:
+                try:
+                    df = HeroDataProcessor.load_json(uploaded_file)
+                    if df is not None:
+                        vote(df)  # Call the vote function after uploading the file
+                    else:
+                        st.sidebar.error("Failed to load JSON Lines file")
+                except Exception as e:
+                    st.sidebar.error(f"Error reading JSON Lines file: {e}")
+            else:
+                st.sidebar.success("Data loaded successfully!")
+
 
 if st.session_state.selected_columns: 
     st.subheader("Operation Builder") 
@@ -748,6 +851,8 @@ if st.session_state.selected_columns:
     elif st.session_state.selected_project == "Wolt":
         load_template_sql_global("wolt_template.py", "WOLT", "template_sql_global", "mainWoltQueries")
         load_template_sql_global("wolt_template.py", "WOLT", "template_sql_additional", "woltAdditionalQueries")
+    elif st.session_state.selected_project == "Revere":
+        load_template_sql_global("revere_template.py", "REVERE", "template_sql_global", "mainRevereQueries")
     else:
         sql_query = {}
 
@@ -777,6 +882,12 @@ if st.session_state.selected_columns:
                     placeholder = f"{{Template(name={selected_op}, filters=\"{filters_str}\")}}"
                 else:
                     placeholder = f"{{Template(name={selected_op})}}"
+            elif selected_op == "Completeness Analysis":
+                # Completeness Analysis doesn't require a column - it analyzes all fields
+                if filters_str:
+                    placeholder = f"{{Completeness Analysis(filters=\"{filters_str}\")}}"
+                else:
+                    placeholder = f"{{Completeness Analysis()}}"
             else:
                 if not selected_col:
                     st.error("Please select a column for the operation.")
@@ -851,7 +962,7 @@ if st.session_state.selected_columns:
                         st.error(f"Error running operations: {e}")
  
     st.text_area("Summary Output", value=st.session_state.summary_output, height=400)   
-    st.text_area("Additional Summary Output", value=st.session_state.additional_summary_output, height=200)    
+    st.text_area("Additional Summary Output", value=st.session_state.additional_summary_output, height=400)    
 
 # Ensure the state is synchronized, you might want to use st.experimental_rerun() if needed to refresh after submission
 
